@@ -316,6 +316,7 @@ class SessListener(
             if (!prefs.discordRpc.enabled) return
             if (trackInfo.appId !in prefs.notificationCoverPackages) return
             if (trackInfo.artUrlState.url != null) return
+            if (trackInfo.hash == 0) return // wait for real hash to avoid cache collisions
 
             val bitmap = NotificationCoverUpload.extractBitmapFromMetadata(metadata)
             Logger.d { "metadata cover check: app=${trackInfo.appId} bitmap=${bitmap != null} playing=${trackInfo.isPlaying}" }

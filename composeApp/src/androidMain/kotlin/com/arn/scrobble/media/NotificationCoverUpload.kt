@@ -49,8 +49,6 @@ object NotificationCoverUpload {
     // okhttp turns the POST into a GET (405)
     private val UPLOAD_HOSTS = listOf(
         Host("https://litterbox.catbox.moe/resources/internals/api.php", ApiStyle.CATBOX, "72h"),
-        Host("https://0x0.at/", ApiStyle.ZERO_X0, null),
-        Host("https://x0.at/", ApiStyle.ZERO_X0, null),
         Host("https://bashupload.com/", ApiStyle.RAW_PUT, null),
         Host("https://tmpfiles.org/api/v1/upload", ApiStyle.JSON_FILES, null),
         Host("https://uguu.se/api.php", ApiStyle.JSON_FILES, null),

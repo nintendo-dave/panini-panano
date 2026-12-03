@@ -334,6 +334,7 @@ class NLService : NotificationListenerService() {
                 Logger.d { "noti cover: no tracker for $pkg" }
                 return
             }
+            if (trackInfo.hash == 0) return // metadata not in yet, wait for real hash
             if (trackInfo.artUrlState.url != null) return
 
             val bitmap = NotificationCoverUpload.extractBitmap(sbn.notification)
