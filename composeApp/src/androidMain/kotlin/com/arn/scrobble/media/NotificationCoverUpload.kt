@@ -35,6 +35,7 @@ import java.util.concurrent.TimeUnit
  */
 object NotificationCoverUpload {
     private const val TAG = "NotificationCoverUpload"
+    private const val METADATA_KEY_ALBUM_ID = "android.media.metadata.ALBUM_ID"
     private const val MAX_DIMENSION = 1024
     private const val MIN_UPLOAD_INTERVAL_MS = 10_000L
     private const val FAILURE_BACKOFF_MS = 60_000L
@@ -97,7 +98,8 @@ object NotificationCoverUpload {
         metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)?.let(candidates::add)
         metadata.description?.iconBitmap?.let(candidates::add)
 
-        val albumId = metadata.getLong(MediaMetadata.METADATA_KEY_ALBUM_ID)
+        // METADATA_KEY_ALBUM_ID is a hidden constant; the key string is stable
+        val albumId = metadata.getLong(METADATA_KEY_ALBUM_ID)
         if (albumId > 0)
             albumArtFromMediaStore(albumId)?.let(candidates::add)
 
