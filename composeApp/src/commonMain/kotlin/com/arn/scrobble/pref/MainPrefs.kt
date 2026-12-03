@@ -44,6 +44,9 @@ data class MainPrefs(
     val scrobblerPausedTill: Long = -1,
     val allowedPackages: Set<String> = emptySet(),
     val blockedPackages: Set<String> = emptySet(),
+    // apps for which the cover art is taken from the Android media notification
+    // (and uploaded) instead of using remote art urls / art lookup services
+    val notificationCoverPackages: Set<String> = emptySet(),
     val allowedAutomationPackages: Set<String> = emptySet(),
     val seenApps: Map<String, String> = emptyMap(),
     val seenHostnames: Set<String> = emptySet(),
@@ -238,6 +241,7 @@ data class MainPrefs(
         val extractFirstArtistPackages: Set<String> = defaultMainPrefs.extractFirstArtistPackages,
         @JsonNames("app_whitelist")
         val allowedPackages: Set<String> = defaultMainPrefs.allowedPackages,
+        val notificationCoverPackages: Set<String> = defaultMainPrefs.notificationCoverPackages,
         val regexPresetsApps: Map<String, Set<String>> = defaultMainPrefs.regexPresetsApps,
         val altMetadataSource: String? = defaultMainPrefs.altMetadataSource,
         val spotifyCountry: String? = defaultMainPrefs.spotifyCountry,
@@ -277,6 +281,15 @@ data class MainPrefs(
 
     val logToFileOnAndroid
         get() = (System.currentTimeMillis() - logToFileOnAndroidSince) <= 15.days.inWholeMilliseconds
+
+    fun setNotificationCoverEnabled(appId: String, enabled: Boolean): MainPrefs {
+        val set = notificationCoverPackages.toMutableSet()
+        if (enabled)
+            set += appId
+        else
+            set -= appId
+        return copy(notificationCoverPackages = set)
+    }
 
     fun allowOrBlockAppCopied(appId: String, allow: Boolean): MainPrefs {
         //create copies
@@ -321,6 +334,7 @@ data class MainPrefs(
         firstDayOfWeek = prefs.firstDayOfWeek,
         searchUrlTemplate = prefs.searchUrlTemplate,
         allowedPackages = prefs.allowedPackages,
+        notificationCoverPackages = prefs.notificationCoverPackages,
         regexPresets = prefs.regexPresets,
         extractFirstArtistPackages = prefs.extractFirstArtistPackages,
         regexPresetsApps = prefs.regexPresetsApps,
