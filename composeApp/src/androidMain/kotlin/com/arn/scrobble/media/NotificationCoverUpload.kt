@@ -2,11 +2,14 @@ package com.arn.scrobble.media
 
 import android.app.Notification
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import co.touchlab.kermit.Logger
 import com.arn.scrobble.utils.AndroidStuff
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +52,10 @@ object NotificationCoverUpload {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    private val urlCache = ConcurrentHashMap<Int, String>()
+    // hash -> (url, maxDimension of the uploaded bitmap), so a bigger cover
+    // found later (e.g. full-size ALBUM_ART instead of the small notification
+    // icon) replaces the previous upload
+    private val urlCache = ConcurrentHashMap<Int, Pair<String, Int>>()
 
     @Volatile
     private var lastUploadMs = 0L
@@ -78,16 +84,37 @@ object NotificationCoverUpload {
         return null
     }
 
-    /** Fallback: cover bitmap from the media session metadata itself. */
+    /**
+     * Fallback: cover bitmap from the media session metadata itself.
+     * Returns the largest available candidate - the embedded ALBUM_ART bitmap
+     * is usually full-size for local files, while the notification large icon
+     * is often downsampled; MediaStore album art (via ALBUM_ID) can be even
+     * bigger.
+     */
     fun extractBitmapFromMetadata(metadata: MediaMetadata): Bitmap? {
-        metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?.takeIf { it.width > 0 && it.height > 0 }?.let { return it }
-        metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?.takeIf { it.width > 0 && it.height > 0 }?.let { return it }
-        metadata.description?.iconBitmap
-            ?.takeIf { it.width > 0 && it.height > 0 }?.let { return it }
-        return null
+        val candidates = mutableListOf<Bitmap>()
+        metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)?.let(candidates::add)
+        metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)?.let(candidates::add)
+        metadata.description?.iconBitmap?.let(candidates::add)
+
+        val albumId = metadata.getLong(MediaMetadata.METADATA_KEY_ALBUM_ID)
+        if (albumId > 0)
+            albumArtFromMediaStore(albumId)?.let(candidates::add)
+
+        return candidates
+            .filter { it.width > 0 && it.height > 0 }
+            .maxByOrNull { maxOf(it.width, it.height) }
     }
+
+    private fun albumArtFromMediaStore(albumId: Long): Bitmap? = runCatching {
+        val uri = Uri.withAppendedPath(
+            MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI,
+            albumId.toString()
+        )
+        AndroidStuff.applicationContext.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input)
+        }
+    }.getOrNull()
 
     private fun iconToBitmap(icon: Icon): Bitmap? = runCatching {
         val drawable = icon.loadDrawable(AndroidStuff.applicationContext) ?: return null
@@ -108,7 +135,12 @@ object NotificationCoverUpload {
      * or null if the upload failed / was throttled / is cached away.
      */
     suspend fun uploadCover(bitmap: Bitmap, key: Int): String? {
-        urlCache[key]?.let { return it }
+        val maxDim = maxOf(bitmap.width, bitmap.height)
+
+        // already uploaded same-or-bigger cover for this track
+        urlCache[key]?.let { (url, dim) ->
+            if (maxDim <= dim) return url
+        }
 
         val now = System.currentTimeMillis()
         if (now - lastFailureMs < FAILURE_BACKOFF_MS) return null
@@ -121,17 +153,20 @@ object NotificationCoverUpload {
                 if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, it)) return@withContext null
             }.toByteArray()
 
+            // distinct file name per resolution so hosts don't dedupe/collide
+            val fileKey = if (urlCache.containsKey(key)) "$key-$maxDim" else key.toString()
+
             for ((url, isJsonApi, withTimeParam) in UPLOAD_HOSTS) {
-                val uploaded = tryUpload(url, bytes, key, isJsonApi, withTimeParam)
+                val uploaded = tryUpload(url, bytes, fileKey, isJsonApi, withTimeParam)
                 if (uploaded != null) {
-                    urlCache[key] = uploaded
-                    Logger.d(TAG) { "uploaded cover for $key via $url: $uploaded" }
+                    urlCache[key] = uploaded to maxDim
+                    Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via $url: $uploaded" }
                     return@withContext uploaded
                 }
             }
 
             lastFailureMs = System.currentTimeMillis()
-            Logger.w(TAG) { "all upload hosts failed for cover $key" }
+            Logger.w(TAG) { "all upload hosts failed for cover $key (${maxDim}px)" }
             null
         }
     }
