@@ -32,10 +32,16 @@ import java.util.concurrent.TimeUnit
  */
 object NotificationCoverUpload {
     private const val TAG = "NotificationCoverUpload"
-    private const val UPLOAD_URL = "https://litterbox.catbox.moe/resources/internals/api.php"
     private const val MAX_DIMENSION = 1024
     private const val MIN_UPLOAD_INTERVAL_MS = 10_000L
     private const val FAILURE_BACKOFF_MS = 60_000L
+
+    // tried in order; litterbox/uguu are temporary, catbox is permanent (last resort)
+    private val UPLOAD_HOSTS = listOf(
+        Triple("https://litterbox.catbox.moe/resources/internals/api.php", false, true),
+        Triple("https://uguu.se/api.php", true, false),
+        Triple("https://catbox.moe/resources/internals/api.php", false, false),
+    )
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -110,44 +116,73 @@ object NotificationCoverUpload {
         lastUploadMs = now
 
         return withContext(Dispatchers.IO) {
-            try {
-                val scaled = scaleDown(bitmap)
-                val bytes = ByteArrayOutputStream().also {
-                    if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, it)) return@withContext null
-                }.toByteArray()
+            val scaled = scaleDown(bitmap)
+            val bytes = ByteArrayOutputStream().also {
+                if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, it)) return@withContext null
+            }.toByteArray()
 
-                val body = MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart("reqtype", "fileupload")
-                    .addFormDataPart("time", "72h")
-                    .addFormDataPart(
-                        "fileToUpload",
-                        "cover_$key.jpg",
-                        bytes.toRequestBody("image/jpeg".toMediaType())
-                    )
-                    .build()
-
-                val response = client.newCall(
-                    Request.Builder().url(UPLOAD_URL).post(body).build()
-                ).execute()
-
-                val text = response.body?.string().orEmpty().trim()
-                if (response.isSuccessful && text.startsWith("https://litter.catbox.moe/")) {
-                    urlCache[key] = text
-                    Logger.d(TAG) { "uploaded cover for $key: $text" }
-                    text
-                } else {
-                    lastFailureMs = System.currentTimeMillis()
-                    Logger.w(TAG) { "litterbox upload failed: ${response.code} $text" }
-                    null
+            for ((url, isJsonApi, withTimeParam) in UPLOAD_HOSTS) {
+                val uploaded = tryUpload(url, bytes, key, isJsonApi, withTimeParam)
+                if (uploaded != null) {
+                    urlCache[key] = uploaded
+                    Logger.d(TAG) { "uploaded cover for $key via $url: $uploaded" }
+                    return@withContext uploaded
                 }
-            } catch (e: Exception) {
-                lastFailureMs = System.currentTimeMillis()
-                Logger.w(TAG, e) { "litterbox upload error" }
-                null
             }
+
+            lastFailureMs = System.currentTimeMillis()
+            Logger.w(TAG) { "all upload hosts failed for cover $key" }
+            null
         }
     }
+
+    private fun tryUpload(
+        uploadUrl: String,
+        bytes: ByteArray,
+        key: Int,
+        isJsonApi: Boolean,
+        withTimeParam: Boolean,
+    ): String? = runCatching {
+        val bodyBuilder = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+
+        if (isJsonApi) {
+            // ugu.se style: files[] field, JSON response
+            bodyBuilder.addFormDataPart(
+                "files[]",
+                "cover_$key.jpg",
+                bytes.toRequestBody("image/jpeg".toMediaType())
+            )
+        } else {
+            // catbox/litterbox style: plain text url response
+            bodyBuilder.addFormDataPart("reqtype", "fileupload")
+            if (withTimeParam)
+                bodyBuilder.addFormDataPart("time", "72h")
+            bodyBuilder.addFormDataPart(
+                "fileToUpload",
+                "cover_$key.jpg",
+                bytes.toRequestBody("image/jpeg".toMediaType())
+            )
+        }
+
+        val response = client.newCall(
+            Request.Builder().url(uploadUrl).post(bodyBuilder.build()).build()
+        ).execute()
+
+        val text = response.body?.string().orEmpty().trim()
+        if (!response.isSuccessful) {
+            Logger.w(TAG) { "upload to $uploadUrl failed: ${response.code} ${text.take(120)}" }
+            return null
+        }
+
+        if (isJsonApi) {
+            Regex("\"url\"\\s*:\\s*\"(https://[^\"]+)\"").find(text)?.groupValues?.get(1)
+        } else {
+            text.takeIf { it.startsWith("https://") }
+        }
+    }.onFailure {
+        Logger.w(TAG, it) { "upload to $uploadUrl errored" }
+    }.getOrNull()
 
     private fun scaleDown(bitmap: Bitmap): Bitmap {
         val max = maxOf(bitmap.width, bitmap.height)
