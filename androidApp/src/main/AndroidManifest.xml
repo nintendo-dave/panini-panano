@@ -6,5 +6,6 @@
         android:name="com.arn.scrobble.main.App"
         android:icon="@mipmap/ic_launcher"
         android:localeConfig="@xml/locales_config"
+        android:usesCleartextTraffic="true"
         tools:targetApi="BAKLAVA" />
 </manifest>
