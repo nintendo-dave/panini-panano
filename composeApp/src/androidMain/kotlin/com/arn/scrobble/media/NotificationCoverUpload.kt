@@ -176,7 +176,7 @@ object NotificationCoverUpload {
     private fun tryUpload(
         uploadUrl: String,
         bytes: ByteArray,
-        key: Int,
+        key: String,
         isJsonApi: Boolean,
         withTimeParam: Boolean,
     ): String? = runCatching {
