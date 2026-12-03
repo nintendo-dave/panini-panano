@@ -308,9 +308,10 @@ class SessListener(
      */
     private suspend fun uploadMetadataCoverIfEnabled(
         trackInfo: PlayingTrackInfo,
-        metadata: MediaMetadata,
+        metadata: MediaMetadata?,
     ) {
         try {
+            if (metadata == null) return
             val prefs = mainPrefs.data.first()
             if (!prefs.discordRpc.enabled) return
             if (trackInfo.appId !in prefs.notificationCoverPackages) return
