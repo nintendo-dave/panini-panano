@@ -259,6 +259,13 @@ object NotificationCoverUpload {
         val safeKey = key.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val file = File(coversDir, "$safeKey.jpg")
         return try {
+            // tidy up: drop covers older than a day, cap the cache size
+            val dayAgo = System.currentTimeMillis() - 24 * 3600_000L
+            coversDir.listFiles()?.forEach { old ->
+                if (old.lastModified() < dayAgo || coversDir.listFiles()?.size ?: 0 > 200)
+                    old.delete()
+            }
+            if (urlCache.size > 500) urlCache.clear()
             file.outputStream().use { out ->
                 if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) return null
             }
