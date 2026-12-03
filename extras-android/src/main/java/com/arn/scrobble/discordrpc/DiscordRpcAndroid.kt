@@ -19,7 +19,15 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import java.util.Base64
 import java.util.UUID
+
+private fun String.toExternalImageKey(): String {
+    if (!startsWith("https://") && !startsWith("http://")) return this
+    val encoded = Base64.getUrlEncoder().withoutPadding()
+        .encodeToString(toByteArray(Charsets.UTF_8))
+    return "mp:external/$encoded/cover.jpg"
+}
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -219,7 +227,10 @@ class DiscordRpcAndroid(
         buttonUrl: String,
     ): Boolean {
         val assets = RpcAssets(
-            large_image = artUrl.ifEmpty { assetsMap["graphic_eq"] },
+            // external image urls must go through the media proxy format
+            // (mp:external/<base64url-of-url>/<name>), otherwise Discord treats
+            // them as asset keys and renders nothing
+            large_image = artUrl.toExternalImageKey().ifEmpty { assetsMap["graphic_eq"] },
             large_text = largeText,
             small_image = if (isPlaying) null else assetsMap["pause_circle"],
             small_text = if (isPlaying) null else "Paused",
