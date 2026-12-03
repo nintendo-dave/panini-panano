@@ -38,3 +38,5 @@ crowdin.properties
 Gemfile.lock
 .jekyll-cache
 _site/
+androidApp/build.gradle.kts
+gradle/gradle-daemon-jvm.properties
