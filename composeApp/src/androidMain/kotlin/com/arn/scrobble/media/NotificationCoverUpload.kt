@@ -40,12 +40,23 @@ object NotificationCoverUpload {
     private const val MIN_UPLOAD_INTERVAL_MS = 10_000L
     private const val FAILURE_BACKOFF_MS = 60_000L
 
-    // tried in order; litterbox/uguu are temporary, catbox is permanent (last resort)
+    private enum class ApiStyle { CATBOX, ZERO_X0, JSON_FILES, PIXELDRAIN }
+
+    private data class Host(val url: String, val style: ApiStyle, val timeParam: String?)
+
+    // tried in order; litterbox/0x0/uguu/oshi are temporary, pixeldrain/catbox are permanent (last resorts)
     private val UPLOAD_HOSTS = listOf(
-        Triple("https://litterbox.catbox.moe/resources/internals/api.php", false, true),
-        Triple("https://uguu.se/api.php", true, false),
-        Triple("https://catbox.moe/resources/internals/api.php", false, false),
+        Host("https://litterbox.catbox.moe/resources/internals/api.php", ApiStyle.CATBOX, "72h"),
+        Host("https://0x0.at", ApiStyle.ZERO_X0, null),
+        Host("https://uguu.se/api.php", ApiStyle.JSON_FILES, null),
+        Host("https://oshi.at/api.php", ApiStyle.JSON_FILES, null),
+        Host("https://pixeldrain.com/api/file", ApiStyle.PIXELDRAIN, null),
+        Host("https://catbox.moe/resources/internals/api.php", ApiStyle.CATBOX, null),
     )
+
+    // some hosts reject the default okhttp user agent
+    private const val USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -158,11 +169,11 @@ object NotificationCoverUpload {
             // distinct file name per resolution so hosts don't dedupe/collide
             val fileKey = if (urlCache.containsKey(key)) "$key-$maxDim" else key.toString()
 
-            for ((url, isJsonApi, withTimeParam) in UPLOAD_HOSTS) {
-                val uploaded = tryUpload(url, bytes, fileKey, isJsonApi, withTimeParam)
+            for (host in UPLOAD_HOSTS) {
+                val uploaded = tryUpload(host, bytes, fileKey)
                 if (uploaded != null) {
                     urlCache[key] = uploaded to maxDim
-                    Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via $url: $uploaded" }
+                    Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via ${host.url}: $uploaded" }
                     return@withContext uploaded
                 }
             }
@@ -174,51 +185,58 @@ object NotificationCoverUpload {
     }
 
     private fun tryUpload(
-        uploadUrl: String,
+        host: Host,
         bytes: ByteArray,
         key: String,
-        isJsonApi: Boolean,
-        withTimeParam: Boolean,
     ): String? = runCatching {
+        val fileName = "cover_$key.jpg"
+        val fileBody = bytes.toRequestBody("image/jpeg".toMediaType())
+
         val bodyBuilder = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
 
-        if (isJsonApi) {
-            // ugu.se style: files[] field, JSON response
-            bodyBuilder.addFormDataPart(
-                "files[]",
-                "cover_$key.jpg",
-                bytes.toRequestBody("image/jpeg".toMediaType())
-            )
-        } else {
-            // catbox/litterbox style: plain text url response
-            bodyBuilder.addFormDataPart("reqtype", "fileupload")
-            if (withTimeParam)
-                bodyBuilder.addFormDataPart("time", "72h")
-            bodyBuilder.addFormDataPart(
-                "fileToUpload",
-                "cover_$key.jpg",
-                bytes.toRequestBody("image/jpeg".toMediaType())
-            )
+        when (host.style) {
+            ApiStyle.CATBOX -> {
+                bodyBuilder.addFormDataPart("reqtype", "fileupload")
+                host.timeParam?.let { bodyBuilder.addFormDataPart("time", it) }
+                bodyBuilder.addFormDataPart("fileToUpload", fileName, fileBody)
+            }
+
+            ApiStyle.ZERO_X0, ApiStyle.PIXELDRAIN -> {
+                bodyBuilder.addFormDataPart("file", fileName, fileBody)
+            }
+
+            ApiStyle.JSON_FILES -> {
+                bodyBuilder.addFormDataPart("files[]", fileName, fileBody)
+            }
         }
 
-        val response = client.newCall(
-            Request.Builder().url(uploadUrl).post(bodyBuilder.build()).build()
-        ).execute()
+        val request = Request.Builder()
+            .url(host.url)
+            .header("User-Agent", USER_AGENT)
+            .post(bodyBuilder.build())
+            .build()
 
+        val response = client.newCall(request).execute()
         val text = response.body?.string().orEmpty().trim()
         if (!response.isSuccessful) {
-            Logger.w(TAG) { "upload to $uploadUrl failed: ${response.code} ${text.take(120)}" }
+            Logger.w(TAG) { "upload to ${host.url} failed: ${response.code} ${text.take(120)}" }
             return null
         }
 
-        if (isJsonApi) {
-            Regex("\"url\"\\s*:\\s*\"(https://[^\"]+)\"").find(text)?.groupValues?.get(1)
-        } else {
-            text.takeIf { it.startsWith("https://") }
+        when (host.style) {
+            ApiStyle.CATBOX, ApiStyle.ZERO_X0 ->
+                text.takeIf { it.startsWith("https://") }
+
+            ApiStyle.JSON_FILES ->
+                Regex("\"url\"\\s*:\\s*\"(https://[^\"]+)\"").find(text)?.groupValues?.get(1)
+
+            ApiStyle.PIXELDRAIN ->
+                Regex("\"id\"\\s*:\\s*\"([^\"]+)\"").find(text)?.groupValues?.get(1)
+                    ?.let { "https://pixeldrain.com/api/file/$it" }
         }
     }.onFailure {
-        Logger.w(TAG, it) { "upload to $uploadUrl errored" }
+        Logger.w(TAG, it) { "upload to ${host.url} errored" }
     }.getOrNull()
 
     private fun scaleDown(bitmap: Bitmap): Bitmap {
