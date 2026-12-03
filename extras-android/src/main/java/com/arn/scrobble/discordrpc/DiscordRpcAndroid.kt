@@ -33,9 +33,9 @@ private fun String.toExternalImageKey(): String {
     if (contains("127.0.0.1") || contains("localhost") ||
         contains("192.168.") || contains("//10.")
     ) return ""
-    val encoded = Base64.getUrlEncoder().withoutPadding()
-        .encodeToString(toByteArray(Charsets.UTF_8))
-    return "mp:external/$encoded/cover.jpg"
+    // public https urls are sent as-is - Discord loads them directly
+    // (same as pypresence and the desktop native lib do)
+    return this
 }
 
 /*
