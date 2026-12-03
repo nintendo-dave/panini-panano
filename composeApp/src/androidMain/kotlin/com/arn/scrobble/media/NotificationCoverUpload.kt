@@ -53,9 +53,11 @@ object NotificationCoverUpload {
     // so it is only a last resort (Discord's media proxy and Coil reject octet-stream)
     private val UPLOAD_HOSTS = listOf(
         Host("https://litterbox.catbox.moe/resources/internals/api.php", ApiStyle.CATBOX, "72h"),
+        // note: catbox's anonymous upload endpoint is /user/api.php
+        // (resources/internals/api.php 404s), files land on files.catbox.moe
+        Host("https://catbox.moe/user/api.php", ApiStyle.CATBOX, null),
         Host("https://0x0.at/", ApiStyle.ZERO_X0, null),
         Host("https://uguu.se/api.php", ApiStyle.JSON_FILES, null),
-        Host("https://catbox.moe/resources/internals/api.php", ApiStyle.CATBOX, null),
         Host("https://bashupload.com/", ApiStyle.RAW_PUT, null),
         Host("https://tmpfiles.org/api/v1/upload", ApiStyle.JSON_FILES, null),
     )
