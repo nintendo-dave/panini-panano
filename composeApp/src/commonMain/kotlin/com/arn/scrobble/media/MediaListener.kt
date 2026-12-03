@@ -151,6 +151,9 @@ abstract class MediaListener(
     fun findTrackerByHash(hash: Int) =
         sessionTrackers.values.find { it.trackInfo.hash == hash }
 
+    fun findTrackerByAppId(appId: String) =
+        sessionTrackers.values.find { it.trackInfo.appId == appId }
+
     fun findPlayingTracker() =
         sessionTrackers.values.find { it.trackInfo.isPlaying }
 

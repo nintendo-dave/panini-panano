@@ -224,6 +224,12 @@ class NLService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn != null && ::coroutineScope.isInitialized) {
+            coroutineScope.launch {
+                extractNotificationCover(sbn)
+            }
+        }
+
         if (!shouldCheckNoti(sbn))
             return
 
@@ -299,6 +305,32 @@ class NLService : NotificationListenerService() {
                         null
                     }
                 }
+        }
+    }
+
+    /**
+     * Uses the cover art bitmap from a media notification as the track's art
+     * url (uploaded to litterbox), so Discord Rich Presence can show it without
+     * waiting for a Last.fm lookup. Remote art urls from the media session
+     * metadata take precedence.
+     */
+    private suspend fun extractNotificationCover(sbn: StatusBarNotification) {
+        try {
+            val pkg = sbn.packageName
+            if (sessListener?.shouldScrobble(pkg) != true) return
+            if (!mainPrefs.data.map { it.discordRpc.enabled }.first()) return
+
+            val trackInfo = sessListener?.findTrackerByAppId(pkg)?.trackInfo ?: return
+            if (!trackInfo.isPlaying) return
+            if (trackInfo.artUrlState.url != null) return // remote art url already set
+
+            val bitmap = NotificationCoverUpload.extractBitmap(sbn.notification) ?: return
+            val url = NotificationCoverUpload.uploadCover(bitmap, trackInfo.hash) ?: return
+
+            Logger.d { "using notification cover art for $pkg: $url" }
+            notifyPlayingTrackEvent(PlayingTrackNotifyEvent.ArtUrlFetched(trackInfo.hash, url))
+        } catch (e: Exception) {
+            Logger.w(e) { "failed to extract notification cover" }
         }
     }
 
