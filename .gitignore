@@ -40,3 +40,4 @@ Gemfile.lock
 _site/
 androidApp/build.gradle.kts
 gradle/gradle-daemon-jvm.properties
+androidApp/build.gradle.kts
