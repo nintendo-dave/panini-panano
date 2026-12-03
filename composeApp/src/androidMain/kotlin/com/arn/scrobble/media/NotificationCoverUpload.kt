@@ -180,8 +180,10 @@ object NotificationCoverUpload {
             for (host in UPLOAD_HOSTS) {
                 val uploaded = tryUpload(host, bytes, fileKey) ?: continue
                 // Discord's media proxy and Coil only accept real image content
-                // types, so verify before accepting the url
-                if (!isImageUrl(uploaded)) {
+                // types. Known image hosts are trusted without a probe (CDNs like
+                // Cloudflare answer okhttp probes with challenge pages, not images);
+                // unknown hosts must verify image/*.
+                if (!isKnownImageHost(uploaded) && !isImageUrl(uploaded)) {
                     Logger.w(TAG) { "${host.url} returned non-image content for $uploaded, skipping" }
                     continue
                 }
@@ -286,6 +288,14 @@ object NotificationCoverUpload {
             return newFixedLengthResponse(Response.Status.OK, "image/jpeg", file.inputStream(), file.length())
         }
     }
+
+    private val KNOWN_IMAGE_HOSTS = listOf(
+        "files.catbox.moe", "litter.catbox.moe", "uguu.se", "i.uguu.se",
+        "0x0.at", "x0.at", "bashupload.com",
+    )
+
+    private fun isKnownImageHost(url: String): Boolean =
+        KNOWN_IMAGE_HOSTS.any { url.contains(it) }
 
     private fun isImageUrl(url: String): Boolean = runCatching {
         // plain GET like a browser - a Range request can make CDNs (Cloudflare)
