@@ -12,6 +12,8 @@ import android.os.Bundle
 import android.provider.MediaStore
 import co.touchlab.kermit.Logger
 import com.arn.scrobble.utils.AndroidStuff
+import com.arn.scrobble.utils.PlatformStuff
+import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -20,6 +22,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.NetworkInterface
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -184,9 +188,100 @@ object NotificationCoverUpload {
                 return@withContext uploaded
             }
 
+            // last resort: serve the cover from this device over http.
+            // works for the phone itself and devices on the same wifi;
+            // (public hosts above are preferred so friends see it too)
+            val local = saveLocalCover(scaled, fileKey)
+            if (local != null) {
+                urlCache[key] = local to maxDim
+                Logger.d(TAG) { "serving cover for $key (${maxDim}px) locally: $local" }
+                return@withContext local
+            }
+
             lastFailureMs = System.currentTimeMillis()
             Logger.w(TAG) { "all upload hosts failed for cover $key (${maxDim}px)" }
             null
+        }
+    }
+
+    // ---------------------------------------------------------------- local fallback server
+
+    private const val LOCAL_PORT = 29417
+
+    private val coversDir: File
+        get() = PlatformStuff.cacheDir.resolve("notification-covers").apply { mkdirs() }
+
+    @Volatile
+    private var localServer: CoverServer? = null
+
+    private fun lanIp(): String? = runCatching {
+        NetworkInterface.getNetworkInterfaces()?.asSequence()
+            ?.flatMap { it.inetAddresses.asSequence() }
+            ?.firstOrNull { addr ->
+                !addr.isLoopbackAddress &&
+                        !addr.isLinkLocalAddress &&
+                        addr.hostAddress?.contains(':') == false &&
+                        (addr.isSiteLocalAddress || addr.hostAddress?.startsWith("10.") == true)
+            }
+            ?.hostAddress
+    }.getOrNull()
+
+    private fun startLocalServer(): CoverServer? {
+        localServer?.takeIf { it.wasStarted() }?.let { return it }
+        return synchronized(this) {
+            localServer?.takeIf { it.wasStarted() }?.let { return it }
+            val host = lanIp() ?: "127.0.0.1"
+            try {
+                CoverServer(host, LOCAL_PORT, coversDir).also {
+                    it.start()
+                    localServer = it
+                }
+            } catch (e: Exception) {
+                try {
+                    CoverServer(host, 0, coversDir).also {
+                        it.start()
+                        localServer = it
+                    }
+                } catch (e2: Exception) {
+                    Logger.w(TAG, e2) { "local cover server failed to start" }
+                    null
+                }
+            }
+        }
+    }
+
+    private fun saveLocalCover(bitmap: Bitmap, key: String): String? {
+        val server = startLocalServer() ?: return null
+        val safeKey = key.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val file = File(coversDir, "$safeKey.jpg")
+        return try {
+            file.outputStream().use { out ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) return null
+            }
+            "http://${server.hostname}:${server.listeningPort}/cover/$safeKey.jpg"
+        } catch (e: Exception) {
+            Logger.w(TAG, e) { "failed to save local cover" }
+            null
+        }
+    }
+
+    private class CoverServer(hostname: String, port: Int, private val dir: File) :
+        NanoHTTPD(hostname, port) {
+
+        override fun serve(session: IHTTPSession): Response {
+            fun notFound() = newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "not found")
+
+            val path = session.uri ?: return notFound()
+            if (!path.startsWith("/cover/")) return notFound()
+
+            val name = path.removePrefix("/cover/").substringBefore('?')
+            if (name.contains("..") || name.contains('/')) return notFound()
+
+            val file = File(dir, name)
+            if (!file.canonicalPath.startsWith(dir.canonicalPath) || !file.isFile)
+                return notFound()
+
+            return newFixedLengthResponse(Response.Status.OK, "image/jpeg", file.inputStream(), file.length())
         }
     }
 

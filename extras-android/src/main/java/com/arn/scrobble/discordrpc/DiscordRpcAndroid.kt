@@ -27,6 +27,11 @@ import kotlin.time.Duration.Companion.seconds
 
 private fun String.toExternalImageKey(): String {
     if (!startsWith("https://") && !startsWith("http://")) return this
+    // local/private addresses can't be reached by Discord's media proxy;
+    // viewing clients on the same network fetch them directly
+    if (contains("127.0.0.1") || contains("localhost") ||
+        contains("192.168.") || contains("//10.")
+    ) return this
     val encoded = Base64.getUrlEncoder().withoutPadding()
         .encodeToString(toByteArray(Charsets.UTF_8))
     return "mp:external/$encoded/cover.jpg"
