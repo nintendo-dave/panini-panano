@@ -272,6 +272,12 @@ class SessListener(
                 )
 
                 playbackStateChanged(playbackInfo, ignoreScrobble)
+
+                // metadata may arrive before playback starts, so retry the
+                // cover upload here as well
+                scope.launch {
+                    uploadMetadataCoverIfEnabled(trackInfo, controller.metadata)
+                }
             }
 
             override fun onSessionDestroyed() {
@@ -308,11 +314,15 @@ class SessListener(
             val prefs = mainPrefs.data.first()
             if (!prefs.discordRpc.enabled) return
             if (trackInfo.appId !in prefs.notificationCoverPackages) return
-            if (!trackInfo.isPlaying) return
             if (trackInfo.artUrlState.url != null) return
 
-            val bitmap = NotificationCoverUpload.extractBitmapFromMetadata(metadata) ?: return
-            val url = NotificationCoverUpload.uploadCover(bitmap, trackInfo.hash) ?: return
+            val bitmap = NotificationCoverUpload.extractBitmapFromMetadata(metadata)
+            Logger.d { "metadata cover check: app=${trackInfo.appId} bitmap=${bitmap != null} playing=${trackInfo.isPlaying}" }
+            if (bitmap == null) return
+
+            val url = NotificationCoverUpload.uploadCover(bitmap, trackInfo.hash)
+            Logger.d { "metadata cover: upload url=$url" }
+            if (url == null) return
 
             Logger.d { "using metadata cover art for ${trackInfo.appId}: $url" }
             notifyPlayingTrackEvent(PlayingTrackNotifyEvent.ArtUrlFetched(trackInfo.hash, url))
