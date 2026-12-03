@@ -1,6 +1,6 @@
 # <img src="composeApp/src/jvmMain/composeResources/drawable/ic_launcher_with_bg.svg" alt="app icon" width="32"/> Pano Scrobbler
 
-[\[repository\]](https://github.com/kawaiiDango/pano-scrobbler)
+## [Features](#features) • [FAQ](faq.md) • [Privacy](privacy-policy.md) • [Compiling](instructions.md)
 
 [<img src="desktop-screenshots/1-scrobbles-desktop.jpg" alt="scrobbles screen on desktop" height="175"/>](desktop-screenshots/1-scrobbles-desktop.jpg)
 [<img src="desktop-screenshots/2-charts-desktop.jpg" alt="charts screen on desktop" height="175"/>](desktop-screenshots/2-charts-desktop.jpg)
@@ -20,7 +20,8 @@
 winget install -e --id kawaiiDango.pano-scrobbler
 ```
 
-Windows releases are unsigned, so a SmartScreen warning about "Unknown Publisher" is normal.
+Windows releases are unsigned, so a SmartScreen or Smart App Control warning about "Unknown
+Publisher" is normal.
 
 The installer also has an "extract only, no install" mode for portable use.
 
@@ -71,8 +72,9 @@ github:kawaiiDango/pano-scrobbler-flake
 
 #### AppImage:
 
-The AppImage runs anywhere, requires no installation, has **automatic updates** and can optionally
-add itself to the **application launcher** for convenience. Just make it executable before running:
+The AppImage runs on modern distros, requires no installation, has **automatic updates** and can
+optionally add itself to the **application launcher** for convenience. Just make it executable
+before running:
 
 ```sh
 chmod +x pano-scrobbler-linux-*.AppImage
@@ -87,6 +89,8 @@ The desktop versions do not use any closed source libraries.
 [![Get it on IzzyOnDroid](img/izzyondroid.svg)](https://apt.izzysoft.de/fdroid/index/apk/com.arn.scrobble)
 [![Get it on F-Droid compat](img/fdroid.svg)](https://kawaiidango.github.io/pano-scrobbler/fdroid/repo?fingerprint=9954ECAB27F9FCE8290AC75A33F3DFE9FE5F6F5B8E6F33AD7F98307AC4D487BA)
 [![Get it on Google Play](img/play-store.svg)](https://play.google.com/store/apps/details?id=com.arn.scrobble)
+
+The Play Store build is not recommended, has missing features and may be outdated.
 
 Since v4.0, the non-Play builds do not use Firebase Crashlytics, Google Play Services, or any closed
 source libraries.
@@ -104,14 +108,12 @@ you **automatic updates**.
 
 [![Translate on Crowdin](img/crowdin.svg)](https://crowdin.com/project/pscrobbler)
 
-## [FAQ](faq.md) • [Privacy](privacy-policy.md) • [Compiling](instructions.md)
-
 ## Features:
 
 ### For all platforms (Windows, Linux, Android, Android TV):
 
 - No ads ever
-- Scrobbles to Lastfm, Librefm, ListenBrainz, Pleroma and other compatible services
+- Scrobbles to Lastfm, Libre.fm, ListenBrainz, Teal.fm, Pleroma and other compatible services
 - View song, album, artist, album artist, and tag details
 - View scrobbles from a specific time, such as last year or last month
 - Extract or fix metadata such as "Remastered" with regex pattern edits
@@ -129,6 +131,7 @@ you **automatic updates**.
 
 ### For desktop and Android (except TV):
 
+- Customizable Discord Rich Presence
 - Scrobble to a CSV or JSONL file locally
 - Interactive notification - view song info, edit, love, cancel, or block songs directly from the
   notification
@@ -144,10 +147,6 @@ you **automatic updates**.
 - Charts as a customizable home-screen widget
 - Get your top scrobbles digests as a notification at the end of every week, month and year
 
-### Desktop only:
-
-- Customizable Discord Rich Presence
-
 ## Credits
 
 - YouTube title parser from [Web Scrobbler](https://github.com/web-scrobbler/web-scrobbler)
@@ -155,7 +154,6 @@ you **automatic updates**.
 - Icons from [pictogrammers.com](https://pictogrammers.com)
   and [Material Symbols](https://fonts.google.com/icons)
 - Genres filter from [everynoise.com](https://everynoise.com)
-- Tidal SteelSeries Integration from [TidalRPC](https://github.com/BitesizedLion/TidalRPC)
 - Artists list from [MusicBrainz](https://musicbrainz.org)
 
 Thanks to the
@@ -172,3 +170,5 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 Pano Scrobbler is licensed under
 the [GNU General Public License v3 or later](http://www.gnu.org/copyleft/gpl.html).
+
+[\[repository\]](https://github.com/kawaiiDango/pano-scrobbler)

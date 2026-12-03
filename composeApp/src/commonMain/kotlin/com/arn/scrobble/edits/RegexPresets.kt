@@ -62,7 +62,8 @@ object RegexPresets {
 
     val filteredPresets by lazy {
         RegexPreset.entries.filterNot {
-            System.getProperty("os.name").startsWith("windows", ignoreCase = true) && it in applyOncePresets
+            System.getProperty("os.name")
+                .startsWith("windows", ignoreCase = true) && it in applyOncePresets
         }
     }
 

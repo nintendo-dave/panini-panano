@@ -1,5 +1,6 @@
 package com.arn.scrobble.media
 
+import com.arn.scrobble.api.lastfm.FULL_ARTIST_CREDIT_TAG
 import com.arn.scrobble.api.lastfm.ScrobbleData
 import com.arn.scrobble.utils.MetadataUtils
 import com.arn.scrobble.utils.PlatformStuff
@@ -83,6 +84,9 @@ class PlayingTrackInfo(
     var userLoved: Boolean = false
         private set
 
+    var userLovedMayEcho: Boolean = false
+        private set
+
     // cached values
     private var timelineStartTime: Long = cachedTrackInfo?.timelineStartTime ?: 0L
     var playStartTime: Long = cachedTrackInfo?.playStartTime ?: 0L
@@ -112,6 +116,8 @@ class PlayingTrackInfo(
         extraTags: Map<String, String>,
         setPlayStartTime: Boolean = true
     ) {
+        val prevHash = hash
+
         origArtist = artist
         this.artist = artist
         origTitle = title
@@ -131,12 +137,16 @@ class PlayingTrackInfo(
         this.extraTags.clear()
         this.extraTags.putAll(extraTags)
 
-        scrobbledState = ScrobbledState.NONE
         msid = null
 
         if (setPlayStartTime) {
             playStartTime = if (isPlaying) System.currentTimeMillis() else 0L
             segmentStartTime = playStartTime
+        }
+
+        // if a radio station session disappears and reappears, don't count that as a repeat
+        if (prevHash != 0 || durationMillis > 0 || hash != lastScrobbleHash && lastScrobbleHash != 0) {
+            scrobbledState = ScrobbledState.NONE
         }
     }
 
@@ -177,6 +187,7 @@ class PlayingTrackInfo(
             album = MetadataUtils.sanitizeAlbum(origAlbum)
             albumArtist = MetadataUtils.sanitizeAlbumArtist(origAlbumArtist)
             userLoved = false
+            userLovedMayEcho = false
             scrobbledState = ScrobbledState.PREPARED
         }
 
@@ -188,8 +199,9 @@ class PlayingTrackInfo(
             segmentStartTime = System.currentTimeMillis()
     }
 
-    fun updateUserProps(userLoved: Boolean) {
+    fun loved(userLoved: Boolean, mayEcho: Boolean) {
         this.userLoved = userLoved
+        this.userLovedMayEcho = mayEcho
     }
 
     fun resetTimePlayed() {
@@ -238,7 +250,10 @@ class PlayingTrackInfo(
         timestamp = playStartTime,
         duration = durationMillis.takeIf { it > 0 },
         appId = appId,
-        extraTags = extraTags,
+        extraTags = if (useOriginals && FULL_ARTIST_CREDIT_TAG in extraTags)
+            extraTags - FULL_ARTIST_CREDIT_TAG
+        else
+            extraTags,
     )
 
     fun toTrackPlayingEvent() = PlayingTrackNotifyEvent.TrackPlaying(
@@ -262,8 +277,10 @@ class PlayingTrackInfo(
         title = sd.track
         album = sd.album.orEmpty()
         artist = sd.artist
+        sd.extraTags[FULL_ARTIST_CREDIT_TAG]?.let { extraTags[FULL_ARTIST_CREDIT_TAG] = it }
         albumArtist = sd.albumArtist.orEmpty()
         userLoved = loved
+        userLovedMayEcho = false
 
         scrobbledState = if (additionalMetadataFetched)
             ScrobbledState.ADDITIONAL_METADATA_FETCHED
@@ -285,6 +302,6 @@ class PlayingTrackInfo(
     }
 
     override fun toString(): String {
-        return "PlayingTrackInfo(appId='$appId', notiKey='$notiKey', title='$title', origTitle='$origTitle', album='$album', origAlbum='$origAlbum', artist='$artist', origArtist='$origArtist', albumArtist='$albumArtist', origAlbumArtist='$origAlbumArtist', trackNumber=$trackNumber, artUrl=$artUrlState, normalizedUrlHost=$normalizedUrlHost, msid=$msid, durationMillis=$durationMillis, hash=${hash.toHexString()}, isPlaying=$isPlaying, userLoved=$userLoved, timelineStartTime=$timelineStartTime, playStartTime=$playStartTime, scrobbledState=$scrobbledState, timePlayed=$timePlayed, lastScrobbleHash=${lastScrobbleHash.toHexString()})"
+        return "PlayingTrackInfo(appId='$appId', notiKey='$notiKey', title='$title', origTitle='$origTitle', album='$album', origAlbum='$origAlbum', artist='$artist', origArtist='$origArtist', albumArtist='$albumArtist', origAlbumArtist='$origAlbumArtist', trackNumber=$trackNumber, artUrl=$artUrlState, normalizedUrlHost=$normalizedUrlHost, msid=$msid, durationMillis=$durationMillis, hash=${hash.toHexString()}, isPlaying=$isPlaying, userLoved=$userLoved, userLovedMayEcho=$userLovedMayEcho, timelineStartTime=$timelineStartTime, playStartTime=$playStartTime, scrobbledState=$scrobbledState, timePlayed=$timePlayed, lastScrobbleHash=${lastScrobbleHash.toHexString()})"
     }
 }

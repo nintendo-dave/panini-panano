@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -48,6 +49,45 @@ class ScrobblesVM(
     val user: UserCached,
     track: Track?, // for track-specific scrobbles view
 ) : ViewModel() {
+    private val _retryScheduling = MutableStateFlow(false)
+    val retryScheduling = _retryScheduling.asStateFlow()
+    val pendingWorkState = PendingScrobblesWork.state()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
+            CommonWorkState.RUNNING
+        )
+
+    fun retryPendingScrobbles() = schedulePendingRetry(overrideBackoff = false)
+
+    fun retryAllPendingNow() = schedulePendingRetry(overrideBackoff = true)
+
+    private fun schedulePendingRetry(overrideBackoff: Boolean) {
+        if (!user.isSelf || !_retryScheduling.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                val dao = PanoDb.db.getPendingScrobblesDao()
+                if (dao.count() == 0 || (!overrideBackoff && !dao.canForceRetry())) return@launch
+
+                var requested = false
+                withTimeoutOrNull(5.seconds) {
+                    // Subscribe before enqueueing; Android can report a new request with the same state.
+                    PendingScrobblesWork.state().first { state ->
+                        if (requested || state == CommonWorkState.RUNNING || !user.isSelf) return@first true
+                        PendingScrobblesWork.schedule(true)
+                        requested = true
+                        true
+                    }
+                }
+                if (requested) {
+                    delay(2.seconds)
+                }
+            } finally {
+                _retryScheduling.value = false
+            }
+        }
+    }
+
     private val androidDbPollRunning = MutableStateFlow(true)
     private val pendingScrobblesExpanded = MutableStateFlow(false)
     val pendingScrobblesPreviewCount = 3

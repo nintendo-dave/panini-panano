@@ -1,10 +1,11 @@
 package com.arn.scrobble.pref
 
 import androidx.datastore.core.DataMigration
+import com.arn.scrobble.api.MetadataLookupEntity
 
 
 class MainPrefsMigration6 : DataMigration<MainPrefs> {
-    private val version = 6
+    private val version = 7
 
     override suspend fun shouldMigrate(currentData: MainPrefs) =
         currentData.version < version
@@ -14,10 +15,10 @@ class MainPrefsMigration6 : DataMigration<MainPrefs> {
             currentData.copy(
                 version = version,
             )
-        // keep spotifyApi = true for existing installations, but show prompt
+        // keep altMetadataSource = spotifyApi for existing installations
         else
             currentData.copy(
-                spotifyApi = true,
+                altMetadataSource = MetadataLookupEntity.Source.spotify.name.takeIf { currentData.spotifyApi },
                 version = version,
             )
     }

@@ -1,8 +1,9 @@
 package com.arn.scrobble.media
 
 import android.media.MediaMetadata
+import android.media.Rating
 import androidx.core.net.toUri
-import com.arn.scrobble.api.listenbrainz.ListenBrainz
+import com.arn.scrobble.api.listenbrainz.ListenBrainzMbidResolver
 import com.arn.scrobble.utils.MetadataUtils
 import com.arn.scrobble.utils.Stuff
 
@@ -18,8 +19,10 @@ actual fun transformMediaMetadata(
     var album = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim() ?: ""
     var title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim() ?: ""
     val trackNumber = metadata.getLong(MediaMetadata.METADATA_KEY_TRACK_NUMBER).toInt()
+    val userRating = metadata.getRating(MediaMetadata.METADATA_KEY_USER_RATING)
     // only remote images, used for the Discord Rich Presence
     val artUrl = arrayOf(
+        SPOTIFY_ART_HTTPS_URI,
         MediaMetadata.METADATA_KEY_ART_URI,
         MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
         MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
@@ -34,7 +37,7 @@ actual fun transformMediaMetadata(
 
     metadata.keySet()
         .filter {
-            it in ListenBrainz.MUSICBRAINZ_KEY_SET
+            it in ListenBrainzMbidResolver.MUSICBRAINZ_KEY_SET
         }
         .forEach { key ->
             metadata.getString(key)?.ifEmpty { null }?.let { value ->
@@ -175,6 +178,7 @@ actual fun transformMediaMetadata(
         duration = durationMillis,
         artUrl = artUrl,
         normalizedUrlHost = null,
+        userRating = userRating?.toFloat(),
         extraTags = extraTags
     )
 
@@ -200,4 +204,22 @@ private fun toRemoteImageUrl(uriString: String): String? {
     return "https://$host${uri.encodedPath.orEmpty()}"
 }
 
+private fun Rating.toFloat(): Float? {
+    if (!isRated) return 0f
+
+    return when (ratingStyle) {
+        Rating.RATING_THUMB_UP_DOWN -> if (isThumbUp) 1f else 0f
+        Rating.RATING_HEART -> if (hasHeart()) 1f else 0f
+
+        // these can be -1 if unrated
+        Rating.RATING_3_STARS -> starRating / 3f
+        Rating.RATING_4_STARS -> starRating / 4f
+        Rating.RATING_5_STARS -> starRating / 5f
+        Rating.RATING_PERCENTAGE -> percentRating / 100f
+
+        else -> null
+    }
+}
+
 private const val METADATA_KEY_ADVERTISEMENT = "android.media.metadata.ADVERTISEMENT"
+private const val SPOTIFY_ART_HTTPS_URI = "com.spotify.music.extra.ART_HTTPS_URI"

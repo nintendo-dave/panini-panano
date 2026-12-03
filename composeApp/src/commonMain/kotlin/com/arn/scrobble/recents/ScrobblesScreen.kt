@@ -79,6 +79,7 @@ import pano_scrobbler.composeapp.generated.resources.Res
 import pano_scrobbler.composeapp.generated.resources.also_available_on
 import pano_scrobbler.composeapp.generated.resources.charts_custom
 import pano_scrobbler.composeapp.generated.resources.desktop
+import pano_scrobbler.composeapp.generated.resources.lastfm_autocorrect_notice
 import pano_scrobbler.composeapp.generated.resources.loved
 import pano_scrobbler.composeapp.generated.resources.no_scrobbles
 import pano_scrobbler.composeapp.generated.resources.not_running
@@ -99,6 +100,7 @@ fun ScrobblesScreen(
     editDataFlow: Flow<Pair<String, Track>>,
     scrobblerStateFlow: StateFlow<ScrobblerState>,
     updateScrobblerState: () -> Unit,
+    loadDrawerData: () -> Unit,
     selectSubTabId: (Int) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ScrobblesVM = viewModel(key = user.key<ScrobblesVM>()) { ScrobblesVM(user, null) },
@@ -125,6 +127,11 @@ fun ScrobblesScreen(
         PlatformStuff.mainPrefs.data.collectAsStateWithInitialValue { it.showScrobbleSources }
     else
         remember { mutableStateOf(false) }
+    val lastfmAutoCorrectNotice by PlatformStuff.mainPrefs.data.collectAsStateWithInitialValue {
+        it.currentAccountType == AccountType.LASTFM &&
+                it.drawerData[AccountType.LASTFM]?.autoCorrectEnabled == true && !it.lastfmAutoCorrectLearnt
+    }
+    var drawerDataLoadPending by remember { mutableStateOf(false) }
     val accountType by PlatformStuff.mainPrefs.data.collectAsStateWithInitialValue { it.currentAccountType }
     val otherPlatformsLearnt by PlatformStuff.mainPrefs.data.collectAsStateWithInitialValue { it.desktopAppLearnt }
     var pendingScrobblesExpanded by rememberSaveable { mutableStateOf(false) }
@@ -135,7 +142,7 @@ fun ScrobblesScreen(
     var timeJumpMenuShown by rememberSaveable { mutableStateOf(false) }
     val pendingScrobblesHeader =
         stringResource(Res.string.pending_scrobbles) + ": " + pendingScrobblesCount
-    val canLove = accountType != AccountType.PLEROMA
+    val canLove = accountType !in arrayOf(AccountType.PLEROMA, AccountType.TEALFM)
 
     val scope = rememberCoroutineScope()
 
@@ -143,7 +150,11 @@ fun ScrobblesScreen(
         mutableStateOf(
             !PlatformStuff.isTv &&
                     selectedType != PanoTab.Scrobbles.ScrobblesSubTabType.LOVED &&
-                    accountType !in arrayOf(AccountType.FILE, AccountType.PLEROMA)
+                    accountType !in arrayOf(
+                AccountType.FILE,
+                AccountType.PLEROMA,
+                AccountType.TEALFM
+            )
         )
     }
 
@@ -265,9 +276,18 @@ fun ScrobblesScreen(
         }
     }
 
+    LifecycleResumeEffect(Unit) {
+        if (drawerDataLoadPending) {
+            loadDrawerData()
+            drawerDataLoadPending = false
+        }
+
+        onPauseOrDispose { }
+    }
 
     ResultEffect<PullToRefreshResult> {
         if (it.tab == PanoTab.Scrobbles || it.tab == PanoTab.ScrobblesNoSubtabs) {
+            viewModel.retryPendingScrobbles()
             if (tracks.loadState.refresh !is LoadState.Loading) {
                 tracks.refresh()
             }
@@ -296,6 +316,7 @@ fun ScrobblesScreen(
     ResultEffect<SubTabClickedResult> { res ->
         when (res.id) {
             PanoTab.Scrobbles.ScrobblesSubTabType.REFRESH.ordinal -> {
+                viewModel.retryPendingScrobbles()
                 if (tracks.loadState.refresh !is LoadState.Loading) {
                     tracks.refresh()
                     scrollToTopOnLoad = true
@@ -430,6 +451,24 @@ fun ScrobblesScreen(
                                         modifier = Modifier.animateItem()
                                     )
                                 }
+                            } else if (lastfmAutoCorrectNotice && !PlatformStuff.isTv) {
+                                item("notice") {
+                                    DismissableNotice(
+                                        title = stringResource(Res.string.lastfm_autocorrect_notice),
+                                        onClick = {
+                                            PlatformStuff.openInBrowser("https://www.last.fm/settings/website")
+                                            drawerDataLoadPending = true
+                                        },
+                                        onDismiss = {
+                                            scope.launch {
+                                                PlatformStuff.mainPrefs.updateData {
+                                                    it.copy(lastfmAutoCorrectLearnt = true)
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
                             }
                         }
                     }
@@ -499,7 +538,7 @@ fun ScrobblesScreen(
                     viewModel = viewModel,
                 )
 
-                scrobblesPlaceholdersAndErrors(tracks = tracks)
+                scrobblesPlaceholdersAndErrors(tracks = tracks, onNavigate = onNavigate)
             }
         }
     }

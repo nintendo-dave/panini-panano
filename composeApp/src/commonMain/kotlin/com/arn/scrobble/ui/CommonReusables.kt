@@ -120,6 +120,7 @@ import coil3.compose.AsyncImage
 import com.arn.scrobble.api.AccountType
 import com.arn.scrobble.api.lastfm.ApiException
 import com.arn.scrobble.icons.ArrowDropDown
+import com.arn.scrobble.icons.Check
 import com.arn.scrobble.icons.Error
 import com.arn.scrobble.icons.Icons
 import com.arn.scrobble.icons.Info
@@ -157,15 +158,15 @@ import pano_scrobbler.composeapp.generated.resources.like_instance
 import pano_scrobbler.composeapp.generated.resources.listenbrainz
 import pano_scrobbler.composeapp.generated.resources.login_submit
 import pano_scrobbler.composeapp.generated.resources.missing_local_network_permission
-import pano_scrobbler.composeapp.generated.resources.no
 import pano_scrobbler.composeapp.generated.resources.ok
 import pano_scrobbler.composeapp.generated.resources.pleroma
 import pano_scrobbler.composeapp.generated.resources.pref_import
+import pano_scrobbler.composeapp.generated.resources.pref_login
 import pano_scrobbler.composeapp.generated.resources.profile_pic
 import pano_scrobbler.composeapp.generated.resources.retry
 import pano_scrobbler.composeapp.generated.resources.scrobble_to_file
+import pano_scrobbler.composeapp.generated.resources.tealfm
 import pano_scrobbler.composeapp.generated.resources.unsupported_api
-import pano_scrobbler.composeapp.generated.resources.yes
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -868,6 +869,11 @@ fun VerifyButton(
                         if (gotTlsErrOnLocal) {
                             Text(stringResource(Res.string.add_exception))
                         } else {
+                            Icon(
+                                imageVector = Icons.Check,
+                                contentDescription = null,
+                            )
+                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                             Text(stringResource(Res.string.login_submit), maxLines = 1)
                         }
                     }
@@ -994,32 +1000,43 @@ fun ListLoadError(
 }
 
 @Composable
-fun YesNoDropdown(
-    expanded: Boolean,
-    onDismissRequest: () -> Unit,
-    onYes: () -> Unit,
-    onNo: () -> Unit,
+fun ListLoadReauthNeeded(
+    throwable: Throwable,
+    doNavigate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    PanoDropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismissRequest,
+    val errorText = remember(throwable) { throwable.redactedMessage }
+
+    Row(
         modifier = modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        item(
-            text = { Text(stringResource(Res.string.yes)) },
-            onClick = {
-                onYes()
-                onDismissRequest()
-            },
+        Icon(
+            imageVector = Icons.Error,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
         )
-        item(
-            text = { Text(stringResource(Res.string.no)) },
-            onClick = {
-                onNo()
-                onDismissRequest()
-            },
+        Text(
+            text = errorText,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 16.dp)
         )
+
+        TextButton(
+            shapes = ButtonDefaults.shapes(),
+            onClick = doNavigate,
+        ) {
+            Text(
+                text = stringResource(Res.string.pref_login),
+            )
+        }
     }
 }
 
@@ -1184,6 +1201,7 @@ fun accountTypeStringRes(accountType: AccountType): Pair<StringResource, StringR
 
         AccountType.PLEROMA -> Res.string.pleroma
         AccountType.FILE -> Res.string.scrobble_to_file
+        AccountType.TEALFM -> Res.string.tealfm
     }
 
     val formatRes = when (accountType) {
@@ -1267,7 +1285,7 @@ fun ListItemDefaults.myBigImageShapes() = ListItemDefaults.shapes(
 val MenuDefaults.myGroupStandardContainerColor: Color
     @Composable
     get() =
-        MenuDefaults.groupStandardContainerColor.makeOpaque()
+        MenuDefaults.groupStandardContainerColor
 
 @Composable
 fun OutlinedToggleButtonDefaults.myColors() =
@@ -1276,8 +1294,6 @@ fun OutlinedToggleButtonDefaults.myColors() =
         checkedContainerColor = FilledTonalToggleButtonDefaults.colors().checkedContainerColor,
         checkedContentColor = FilledTonalToggleButtonDefaults.colors().checkedContentColor,
     )
-
-fun Color.makeOpaque() = if (alpha < 1f) copy(alpha = 1f) else this
 
 @Composable
 expect fun ApplyWindowBlur(behind: Int, bg: Int)

@@ -16,6 +16,7 @@ import com.arn.scrobble.api.lastfm.PageResult
 import com.arn.scrobble.api.lastfm.ScrobbleData
 import com.arn.scrobble.api.lastfm.Track
 import com.arn.scrobble.api.lastfm.User
+import com.arn.scrobble.api.listenbrainz.ListenBrainzMbidResolver
 import com.arn.scrobble.charts.ListeningActivity
 import com.arn.scrobble.charts.TimePeriod
 import com.arn.scrobble.ui.PackageName
@@ -23,14 +24,17 @@ import com.arn.scrobble.ui.PackageNameMetadata.englishLabel
 import com.arn.scrobble.ui.PackageNameMetadata.version
 import com.arn.scrobble.utils.PanoTimeFormatter
 import com.arn.scrobble.utils.PlatformFile
+import com.arn.scrobble.utils.PlatformStuff
+import com.arn.scrobble.utils.Stuff
 import com.jsoizo.kotlincsv.csvReader
 import com.jsoizo.kotlincsv.csvWriter
 import com.jsoizo.kotlincsv.writer.write
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.io.OutputStream
 
@@ -40,6 +44,17 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
     private val platformFile = PlatformFile(userAccount.apiRoot!!)
     private val csvReader by lazy { csvReader() }
     private val csvWriter by lazy { csvWriter() }
+    private val csvHeaderMutex = Mutex()
+    private var csvHeaderChecked = false
+
+    private suspend fun checkFile(ensureHeader: Boolean = true) {
+        if (!platformFile.isWritable())
+            throw FException("File is not writable")
+
+        if (ensureHeader) {
+            ensureCsvHeader()
+        }
+    }
 
     override suspend fun updateNowPlaying(scrobbleData: ScrobbleData): Result<ScrobbleResult> {
         // no op
@@ -49,8 +64,7 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
     override suspend fun scrobble(scrobbleData: ScrobbleData): Result<ScrobbleResult> {
 
         return kotlin.runCatching {
-            if (!platformFile.isWritable())
-                throw FException("File not writable")
+            checkFile()
 
             platformFile.writeAppend { outputStream ->
                 writeEntry(scrobbleData, ScrobbleEvent.scrobble, outputStream)
@@ -62,8 +76,7 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
 
     override suspend fun scrobble(scrobbleDatas: List<ScrobbleData>): Result<ScrobbleResult> {
         return kotlin.runCatching {
-            if (!platformFile.isWritable())
-                throw FException("File not writable")
+            checkFile()
 
             platformFile.writeAppend { outputStream ->
                 scrobbleDatas.forEach { scrobbleData ->
@@ -98,8 +111,7 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
 
     override suspend fun loveOrUnlove(track: Track, love: Boolean): Result<ScrobbleResult> {
         return kotlin.runCatching {
-            if (!platformFile.isWritable())
-                throw FException("File not writable")
+            checkFile()
 
             val scrobbleData = ScrobbleData(
                 artist = track.artist.name,
@@ -140,8 +152,7 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
             if (cached)
                 throw IllegalStateException("Cache not supported")
 
-            if (!platformFile.isWritable())
-                throw FException("File not writable")
+            checkFile(ensureHeader = false)
 
             val entries = mutableListOf<Track>()
 
@@ -244,7 +255,7 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
 
     suspend fun convert(fromFile: PlatformFile, fromType: FileFormat) {
         if (!platformFile.isWritable() || !fromFile.isWritable())
-            throw FException("File not writable")
+            throw FException("File is not writable")
 
         val fileName = fromFile.name()
 
@@ -290,10 +301,58 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
         }
     }
 
+    private suspend fun ensureCsvHeader() {
+        if (fileType != FileFormat.csv || csvHeaderChecked) return
+
+        csvHeaderMutex.withLock {
+            if (csvHeaderChecked) return@withLock
+
+            val tmp = PlatformStuff.cacheDir.resolve("scrobble_csv_migrate.tmp")
+            try {
+                var needsRewrite = false
+
+                platformFile.read { raw ->
+                    val reader = raw.bufferedReader()
+                    val firstLine = reader.readLine() // null if the file is empty
+
+                    if (firstLine == CSV_HEADER) return@read // already current
+
+                    needsRewrite = true
+
+                    withContext(Dispatchers.IO) {
+                        tmp.bufferedWriter().use { out ->
+                            out.write(CSV_HEADER + "\n")
+
+                            // first line was a data row, not a header: keep it
+                            if (firstLine != null && !firstLine.startsWith(Entry::timeHuman.name)) {
+                                out.write(firstLine + "\n")
+                            }
+
+                            reader.copyTo(out) // rest of the file
+                        }
+                    }
+                }
+
+                if (needsRewrite) {
+                    platformFile.overwrite { out ->
+                        withContext(Dispatchers.IO) {
+                            tmp.inputStream().use { it.copyTo(out) }
+                        }
+                    }
+                }
+
+                csvHeaderChecked = true
+            } finally {
+                tmp.delete()
+            }
+        }
+    }
+
     @Serializable
     private data class Entry(
         val timeHuman: String,
         val timeMs: Long,
+        val event: ScrobbleEvent,
         val artist: String,
         val track: String,
         val album: String?,
@@ -302,9 +361,14 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
         val mediaPlayerPackage: String? = null,
         val mediaPlayerName: String? = null,
         val mediaPlayerVersion: String? = null,
-        val event: ScrobbleEvent,
+        val recordingMbid: String? = null,
+        val releaseMbid: String? = null,
+        val artistMbids: String? = null, // delimiter separated string
+        val releaseGroupMbid: String? = null,
+        val trackMbid: String? = null,
+        val isrc: String? = null,
     ) {
-        fun toJson() = Json.encodeToString(this)
+        fun toJson() = Stuff.myJson.encodeToString(this)
 
         fun toCsvRow() = listOf(
             timeHuman,
@@ -317,11 +381,17 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
             mediaPlayerPackage.orEmpty(),
             mediaPlayerName.orEmpty(),
             mediaPlayerVersion.orEmpty(),
-            event.name
+            event.name,
+            recordingMbid.orEmpty(),
+            releaseMbid.orEmpty(),
+            artistMbids.orEmpty(),
+            releaseGroupMbid.orEmpty(),
+            trackMbid.orEmpty(),
+            isrc.orEmpty(),
         )
 
         companion object {
-            fun fromJson(json: String) = Json.decodeFromString<Entry>(json)
+            fun fromJson(json: String) = Stuff.myJson.decodeFromString<Entry>(json)
 
             fun fromCsvRow(row: List<String>) = Entry(
                 timeHuman = row[0],
@@ -334,7 +404,13 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
                 mediaPlayerPackage = row[7],
                 mediaPlayerName = row.getOrNull(8),
                 mediaPlayerVersion = row.getOrNull(9),
-                event = ScrobbleEvent.valueOf(row.getOrNull(10) ?: ScrobbleEvent.scrobble.name)
+                event = ScrobbleEvent.valueOf(row.getOrNull(10) ?: ScrobbleEvent.scrobble.name),
+                recordingMbid = row.getOrNull(11),
+                releaseMbid = row.getOrNull(12),
+                artistMbids = row.getOrNull(13),
+                releaseGroupMbid = row.getOrNull(14),
+                trackMbid = row.getOrNull(15),
+                isrc = row.getOrNull(16),
             )
 
             fun fromScrobbleData(scrobbleData: ScrobbleData, event: ScrobbleEvent) = Entry(
@@ -348,6 +424,13 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
                 mediaPlayerPackage = scrobbleData.appId,
                 mediaPlayerName = scrobbleData.appId?.let { PackageName(it).englishLabel },
                 mediaPlayerVersion = scrobbleData.appId?.let { PackageName(it).version },
+                recordingMbid = scrobbleData.extraTags[ListenBrainzMbidResolver.MUSICBRAINZ_TRACKID],
+                releaseMbid = scrobbleData.extraTags[ListenBrainzMbidResolver.MUSICBRAINZ_ALBUMID],
+                // is multi-value
+                artistMbids = scrobbleData.extraTags[ListenBrainzMbidResolver.MUSICBRAINZ_ARTISTID],
+                releaseGroupMbid = scrobbleData.extraTags[ListenBrainzMbidResolver.MUSICBRAINZ_RELEASEGROUPID],
+                trackMbid = scrobbleData.extraTags[ListenBrainzMbidResolver.MUSICBRAINZ_RELEASETRACKID],
+                isrc = scrobbleData.extraTags[ListenBrainzMbidResolver.ISRC],
                 event = event
             )
         }
@@ -364,7 +447,7 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
         private const val MAX_SIZE = 1 * 1024 * 1024L // 1MB
 
         private val CSV_HEADER =
-            "${Entry::timeHuman.name},${Entry::timeMs.name},${Entry::artist.name},${Entry::track.name},${Entry::album.name},${Entry::albumArtist.name},${Entry::durationMs.name},${Entry::mediaPlayerPackage.name},${Entry::mediaPlayerName.name},${Entry::mediaPlayerVersion.name},${Entry::event.name}"
+            "${Entry::timeHuman.name},${Entry::timeMs.name},${Entry::artist.name},${Entry::track.name},${Entry::album.name},${Entry::albumArtist.name},${Entry::durationMs.name},${Entry::mediaPlayerPackage.name},${Entry::mediaPlayerName.name},${Entry::mediaPlayerVersion.name},${Entry::event.name},${Entry::recordingMbid.name},${Entry::releaseMbid.name},${Entry::artistMbids.name},${Entry::releaseGroupMbid.name},${Entry::trackMbid.name},${Entry::isrc.name}"
 
         suspend fun authAndGetAccount(
             platformFile: PlatformFile,
@@ -404,7 +487,7 @@ class FileScrobblable(userAccount: UserAccountSerializable) : Scrobblable(userAc
                 )
 
                 Scrobblables.add(account)
-                
+
                 account
             }
         }

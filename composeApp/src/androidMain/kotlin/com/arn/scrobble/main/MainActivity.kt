@@ -45,6 +45,7 @@ open class MainActivity : ComponentActivity() {
 
         setContent {
             AppTheme(
+                isDialogActivity = isDialogActivity,
                 onInitDone = { initDone = true }
             ) {
                 val themeAttributes = LocalThemeAttributes.current

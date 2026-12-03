@@ -33,7 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.touchlab.kermit.Logger
 import com.arn.scrobble.BuildKonfig
@@ -54,7 +54,6 @@ import com.arn.scrobble.utils.PanoNotifications
 import com.arn.scrobble.utils.PlatformStuff
 import com.arn.scrobble.utils.Stuff
 import com.arn.scrobble.utils.Stuff.collectAsStateWithInitialValue
-import com.arn.scrobble.utils.VariantStuff
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -130,7 +129,6 @@ private fun NotificationListenerStep(
     onSkip: () -> Unit
 ) {
     var warningShown by rememberSaveable { mutableStateOf(false) }
-    val notiPersistent by PlatformStuff.mainPrefs.data.collectAsStateWithInitialValue { it.notiPersistent }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(scrobblerState) {
@@ -170,39 +168,43 @@ private fun NotificationListenerStep(
         isDone = isDone,
         isExpanded = isExpanded,
         onSkip = { warningShown = true },
-        additionalContent = {
-            ListItem(
-                checked = notiPersistent,
-                onCheckedChange = {
-                    scope.launch {
-                        PlatformStuff.mainPrefs.updateData {
-                            it.copy(notiPersistent = !it.notiPersistent)
-                        }
-                    }
-                },
-                supportingContent = {
-                    Text(
-                        text = stringResource(Res.string.show_persistent_noti) + "\n" +
-                                stringResource(Res.string.persistent_noti_hide),
-                    )
-                },
-                colors = ListItemDefaults.myTransparentCheckableItemColors()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Checkbox(
-                        checked = notiPersistent,
-                        onCheckedChange = null,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
+        additionalContent = if (AndroidStuff.mandatoryPersistentNoti) null else {
+            {
+                val notiPersistent by PlatformStuff.mainPrefs.data.collectAsStateWithInitialValue { it.notiPersistent }
 
-                    Text(
-                        text = stringResource(Res.string.persistent_noti_fgs),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                ListItem(
+                    checked = notiPersistent,
+                    onCheckedChange = {
+                        scope.launch {
+                            PlatformStuff.mainPrefs.updateData {
+                                it.copy(notiPersistent = !it.notiPersistent)
+                            }
+                        }
+                    },
+                    supportingContent = {
+                        Text(
+                            text = stringResource(Res.string.show_persistent_noti) + "\n" +
+                                    stringResource(Res.string.persistent_noti_hide),
+                        )
+                    },
+                    colors = ListItemDefaults.myTransparentCheckableItemColors()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Checkbox(
+                            checked = notiPersistent,
+                            onCheckedChange = null,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+
+                        Text(
+                            text = stringResource(Res.string.persistent_noti_fgs),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
         }
@@ -258,7 +260,7 @@ actual fun OnboardingScreen(
                 OnboardingStepType.BATTERY_OPTIMIZATIONS_IGNORE
             else null,
             OnboardingStepType.CHOOSE_APPS,
-            if (VariantStuff.isNonPlay)
+            if (!PlatformStuff.isTv && PlatformStuff.doesAppExist(Stuff.PACKAGE_DISCORD))
                 OnboardingStepType.DISCORD_RICH_PRESENCE
             else null,
             if (!PlatformStuff.isTv && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
@@ -308,21 +310,21 @@ actual fun OnboardingScreen(
         }
     }
 
-    LifecycleStartEffect(Unit) {
+    LifecycleResumeEffect(Unit) {
         if (scrobblerState == ScrobblerState.NLSDisabled || scrobblerState == ScrobblerState.Unknown) {
             mainViewModel.updateScrobblerServiceState(false)
         }
 
-        onStopOrDispose { }
+        onPauseOrDispose { }
     }
 
     if (OnboardingStepType.BATTERY_OPTIMIZATIONS_IGNORE in steps) {
-        LifecycleStartEffect(Unit) {
+        LifecycleResumeEffect(Unit) {
             if (AndroidStuff.isIgnoringBatteryOptimizations()) {
                 markAsDone(OnboardingStepType.BATTERY_OPTIMIZATIONS_IGNORE)
             }
 
-            onStopOrDispose { }
+            onPauseOrDispose { }
         }
     }
 

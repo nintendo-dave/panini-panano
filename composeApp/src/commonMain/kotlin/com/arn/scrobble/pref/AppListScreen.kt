@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +33,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.result.ResultEffect
 import com.arn.scrobble.edits.RegexPreset
 import com.arn.scrobble.edits.RegexPresets
+import com.arn.scrobble.icons.Album
 import com.arn.scrobble.icons.Apps
 import com.arn.scrobble.icons.Delete
 import com.arn.scrobble.icons.Icons
@@ -69,6 +71,7 @@ import pano_scrobbler.composeapp.generated.resources.forget_checked_websites
 import pano_scrobbler.composeapp.generated.resources.forget_unchecked_apps
 import pano_scrobbler.composeapp.generated.resources.music_players
 import pano_scrobbler.composeapp.generated.resources.needs_plugin
+import pano_scrobbler.composeapp.generated.resources.notification_cover_from_noti
 import pano_scrobbler.composeapp.generated.resources.other_apps
 import pano_scrobbler.composeapp.generated.resources.supports_ambient_apps
 import pano_scrobbler.composeapp.generated.resources.supports_ambient_apps_desc
@@ -95,6 +98,9 @@ fun AppListScreen(
     val hasLoaded by viewModel.hasLoaded.collectAsStateWithLifecycle()
     val firstRun by PlatformStuff.mainPrefs.data.collectAsStateWithInitialValue {
         !it.appListWasRun && it.allowedPackages.isEmpty() && it.blockedPackages.isEmpty()
+    }
+    val notificationCoverPackages by PlatformStuff.mainPrefs.data.collectAsStateWithInitialValue {
+        it.notificationCoverPackages
     }
     var pluginsNeededExpanded by rememberSaveable { mutableStateOf(false) }
     var websitesExpanded by rememberSaveable { mutableStateOf(false) }
@@ -242,6 +248,23 @@ fun AppListScreen(
                             viewModel.setMultiSelectionAppId(appItem.appId, selected)
                         }
                     },
+                    notificationCoverEnabled = appItem.appId in notificationCoverPackages,
+                    onNotificationCoverToggle =
+                    if (saveType == AppListSaveType.Scrobbling &&
+                        !PlatformStuff.isDesktop &&
+                        selectedPackages.contains(appItem.appId)
+                    ) {
+                        {
+                            Stuff.appScope.launch {
+                                PlatformStuff.mainPrefs.updateData {
+                                    it.setNotificationCoverEnabled(
+                                        appItem.appId,
+                                        appItem.appId !in notificationCoverPackages
+                                    )
+                                }
+                            }
+                        }
+                    } else null,
                     modifier = Modifier.animateItem()
                 )
             }
@@ -513,6 +536,8 @@ private fun AppListItem(
     isSingleSelect: Boolean,
     showAppId: Boolean,
     onToggle: (Boolean) -> Unit,
+    notificationCoverEnabled: Boolean = false,
+    onNotificationCoverToggle: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     forShimmer: Boolean = false,
 ) {
@@ -528,16 +553,30 @@ private fun AppListItem(
             }
         },
         trailingContent = {
-            if (isSingleSelect)
-                RadioButton(
-                    selected = isSelected,
-                    onClick = null
-                )
-            else
-                Checkbox(
-                    checked = isSelected,
-                    onCheckedChange = null
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onNotificationCoverToggle != null) {
+                    IconButton(onClick = onNotificationCoverToggle) {
+                        Icon(
+                            imageVector = Icons.Album,
+                            contentDescription = stringResource(Res.string.notification_cover_from_noti),
+                            tint = if (notificationCoverEnabled)
+                                MaterialTheme.colorScheme.primary
+                            else
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (isSingleSelect)
+                    RadioButton(
+                        selected = isSelected,
+                        onClick = null
+                    )
+                else
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = null
+                    )
+            }
         },
         leadingContent = {
             AppIcon(

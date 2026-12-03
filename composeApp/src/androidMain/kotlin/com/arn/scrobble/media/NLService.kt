@@ -20,7 +20,6 @@ import com.arn.scrobble.utils.MetadataUtils
 import com.arn.scrobble.utils.PanoNotifications
 import com.arn.scrobble.utils.PlatformStuff
 import com.arn.scrobble.utils.Stuff
-import com.arn.scrobble.utils.VariantStuff
 import com.arn.scrobble.utils.applyAndroidLocaleLegacy
 import com.arn.scrobble.utils.getStringInDeviceLocale
 import kotlinx.coroutines.CoroutineScope
@@ -113,15 +112,18 @@ class NLService : NotificationListenerService() {
         }
 
         coroutineScope.launch {
-            PlatformStuff.mainPrefs.data.map { it.notiPersistent }
-                .distinctUntilChanged()
-                .collect { notiPersistent ->
-                    if (notiPersistent) {
-                        PanoNotifications.startFgs(this@NLService)
-                    } else {
-                        PanoNotifications.stopFgs(this@NLService)
+            if (AndroidStuff.mandatoryPersistentNoti)
+                PanoNotifications.startFgs(this@NLService)
+            else
+                PlatformStuff.mainPrefs.data.map { it.notiPersistent }
+                    .distinctUntilChanged()
+                    .collect { notiPersistent ->
+                        if (notiPersistent) {
+                            PanoNotifications.startFgs(this@NLService)
+                        } else {
+                            PanoNotifications.stopFgs(this@NLService)
+                        }
                     }
-                }
         }
 
         val sessManager = getSystemService(MediaSessionManager::class.java)!!
@@ -168,8 +170,7 @@ class NLService : NotificationListenerService() {
             listenForPlayingTrackEvents(scrobbleQueue, sessListener!!)
         }
 
-        if (VariantStuff.isNonPlay)
-            DiscordRpc.start()
+        DiscordRpc.start()
 
         Logger.i { "init" }
     }
@@ -223,6 +224,12 @@ class NLService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn != null && ::coroutineScope.isInitialized) {
+            coroutineScope.launch {
+                extractNotificationCover(sbn)
+            }
+        }
+
         if (!shouldCheckNoti(sbn))
             return
 
@@ -298,6 +305,36 @@ class NLService : NotificationListenerService() {
                         null
                     }
                 }
+        }
+    }
+
+    /**
+     * For apps with the per-app "cover from notification" toggle enabled, uses
+     * the cover art bitmap from the media notification as the track's art url
+     * (uploaded to litterbox), so Discord Rich Presence can show it without
+     * remote art lookups. For these apps the notification cover wins over
+     * remote art urls from the media session metadata. Apps without the toggle
+     * keep the default behavior (remote metadata urls / art lookup services).
+     */
+    private suspend fun extractNotificationCover(sbn: StatusBarNotification) {
+        try {
+            val pkg = sbn.packageName
+            if (sessListener?.shouldScrobble(pkg) != true) return
+
+            val prefs = mainPrefs.data.first()
+            if (!prefs.discordRpc.enabled) return
+            if (pkg !in prefs.notificationCoverPackages) return
+
+            val trackInfo = sessListener?.findTrackerByAppId(pkg)?.trackInfo ?: return
+            if (!trackInfo.isPlaying) return
+
+            val bitmap = NotificationCoverUpload.extractBitmap(sbn.notification) ?: return
+            val url = NotificationCoverUpload.uploadCover(bitmap, trackInfo.hash) ?: return
+
+            Logger.d { "using notification cover art for $pkg: $url" }
+            notifyPlayingTrackEvent(PlayingTrackNotifyEvent.ArtUrlFetched(trackInfo.hash, url))
+        } catch (e: Exception) {
+            Logger.w(e) { "failed to extract notification cover" }
         }
     }
 

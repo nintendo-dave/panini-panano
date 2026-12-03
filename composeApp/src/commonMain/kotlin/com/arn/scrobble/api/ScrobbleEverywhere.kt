@@ -2,12 +2,11 @@ package com.arn.scrobble.api
 
 import androidx.collection.LruCache
 import co.touchlab.kermit.Logger
-import com.arn.scrobble.api.deezer.DeezerTrack
 import com.arn.scrobble.api.lastfm.Album
 import com.arn.scrobble.api.lastfm.Artist
+import com.arn.scrobble.api.lastfm.FULL_ARTIST_CREDIT_TAG
 import com.arn.scrobble.api.lastfm.ScrobbleData
 import com.arn.scrobble.api.lastfm.Track
-import com.arn.scrobble.api.steelseries.SteelSeriesReceiverServer
 import com.arn.scrobble.db.BlockPlayerAction
 import com.arn.scrobble.db.BlockedMetadataDao.Companion.getBlockedEntry
 import com.arn.scrobble.db.PanoDb
@@ -19,6 +18,7 @@ import com.arn.scrobble.edits.RegexPreset
 import com.arn.scrobble.edits.RegexPresets
 import com.arn.scrobble.edits.TitleParseException
 import com.arn.scrobble.imageloader.StarMapper
+import com.arn.scrobble.pref.MainPrefs
 import com.arn.scrobble.utils.FirstArtistExtractor
 import com.arn.scrobble.utils.PlatformStuff
 import com.arn.scrobble.utils.Stuff
@@ -65,7 +65,7 @@ data class AdditionalMetadataResult(
 }
 
 object ScrobbleEverywhere {
-    private val deezerTracksCache = LruCache<String, DeezerTrack>(50)
+    private val altSourceAlbumsCache = LruCache<String, AlbumItem>(50)
     private val lastfmAlbumsCache = LruCache<String, Album>(50)
     private var artistWithDelimitersMaxId: Int? = null
 
@@ -193,6 +193,10 @@ object ScrobbleEverywhere {
 
                 scrobbleData = scrobbleData.copy(
                     artist = firstArtist,
+                    extraTags = if (firstArtist != scrobbleData.artist)
+                        scrobbleData.extraTags + (FULL_ARTIST_CREDIT_TAG to scrobbleData.artist)
+                    else
+                        scrobbleData.extraTags,
                     albumArtist = if (scrobbleData.albumArtist == scrobbleData.artist && firstArtist != scrobbleData.artist)
                         firstArtist
                     else
@@ -224,7 +228,14 @@ object ScrobbleEverywhere {
         val preprocessResult2 =
             if (!preprocessResult.userEditsApplied && preprocessResult.presetsApplied) {
                 // don't try to parse title again here
-                performEditsAndBlocks(preprocessResult.scrobbleData, trackUrlDomain, false)
+                val edited =
+                    performEditsAndBlocks(preprocessResult.scrobbleData, trackUrlDomain, false)
+                if (edited.scrobbleData.artist == preprocessResult.scrobbleData.artist) edited
+                else edited.copy(
+                    scrobbleData = edited.scrobbleData.copy(
+                        extraTags = edited.scrobbleData.extraTags - FULL_ARTIST_CREDIT_TAG,
+                    )
+                )
             } else {
                 preprocessResult
             }
@@ -248,7 +259,8 @@ object ScrobbleEverywhere {
         canRequest: suspend () -> Boolean = ::throttledRequest,
     ): AdditionalMetadataResult {
         when {
-            PlatformStuff.mainPrefs.data.map { it.deezerApi }.first() && (
+            scrobbleData.album.isNullOrEmpty() &&
+                    PlatformStuff.mainPrefs.data.map { it.deezerApi }.first() && (
                     scrobbleData.appId == Stuff.PACKAGE_DEEZER_WIN ||
                             scrobbleData.appId == Stuff.PACKAGE_DEEZER_WIN_EXE ||
                             scrobbleData.appId.equals(
@@ -256,19 +268,10 @@ object ScrobbleEverywhere {
                                 ignoreCase = true
                             )
                     ) -> {
-                return fetchFromDeezer(scrobbleData)
-            }
-
-            PlatformStuff.mainPrefs.data.map { it.tidalSteelSeriesApi }.first() && (
-                    scrobbleData.appId == Stuff.PACKAGE_TIDAL_WIN ||
-                            scrobbleData.appId == Stuff.PACKAGE_TIDAL_WIN_EXE ||
-                            scrobbleData.appId.equals(
-                                Stuff.PACKAGE_TIDAL_WIN_STORE,
-                                ignoreCase = true
-                            )
-                    ) -> {
-
-                return SteelSeriesReceiverServer.getAdditionalData(scrobbleData)
+                return fetchAlbumFromAltSource(
+                    requester = Requesters.getAltMetadataRequester(MetadataLookupEntity.Source.deezer),
+                    scrobbleData = scrobbleData
+                )
             }
         }
 
@@ -484,7 +487,12 @@ object ScrobbleEverywhere {
         )
     }
 
-    suspend fun fetchNowPlayingAlbumArt(
+    // from bl4zee1g's fork
+    // Deezer titles carry suffixes like "(feat. X)" that scrobblers often omit
+    private fun String.comparableTitle(): String =
+        replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "").trim().ifEmpty { trim() }.lowercase()
+
+    suspend fun fetchAlbumArtForDiscordRpc(
         scrobbleData: ScrobbleData,
         canRequest: suspend () -> Boolean = ::throttledRequest,
     ): AdditionalMetadataResult {
@@ -498,7 +506,7 @@ object ScrobbleEverywhere {
 
         val album =
             lastfmAlbumsCache[cacheKeyAlbum] ?: scrobbleData.albumArtist?.let { albumArtist ->
-                lastfmAlbumsCache[createCacheKey(scrobbleData.album, albumArtist)]
+                lastfmAlbumsCache[createCacheKey(albumArtist, scrobbleData.album)]
             }
 
         if (album != null) {
@@ -524,10 +532,15 @@ object ScrobbleEverywhere {
                 artUrl = bestAlbum.artUrl,
             )
         }
+        val prefs = PlatformStuff.mainPrefs.data.first()
 
-        // look up online
-        if (PlatformStuff.mainPrefs.data.map { it.submitNowPlaying }.first()) {
-            Scrobblables.all.firstOrNull { it.userAccount.type == AccountType.LASTFM }
+        val artSources =
+            prefs.discordRpc.albumArtSourcesP
+
+        if (prefs.submitNowPlaying &&
+            MainPrefs.DiscordRpcPrefs.AlbumArtSources.LastfmNowPlaying in artSources
+        ) {
+            Scrobblables.all.firstOrNull { it.userAccount.type == AccountType.LASTFM && it.userAccount.canScrobble }
                 ?.also {
                     if (!canRequest())
                         return AdditionalMetadataResult.FetchAgain
@@ -549,43 +562,76 @@ object ScrobbleEverywhere {
                 }
         }
 
+        if (MainPrefs.DiscordRpcPrefs.AlbumArtSources.AltMetadataSource in artSources &&
+            prefs.altMetadataSourceP != null &&
+            canRequest()
+        ) {
+            return fetchAlbumFromAltSource(
+                requester = Requesters.getAltMetadataRequester(prefs.altMetadataSourceP!!),
+                scrobbleData = scrobbleData
+            ).copy(scrobbleData = null)
+        }
+
         return AdditionalMetadataResult.Empty
     }
 
-    private suspend fun fetchFromDeezer(
+    private suspend fun fetchAlbumFromAltSource(
+        requester: MetadataLookupSource,
         scrobbleData: ScrobbleData,
     ): AdditionalMetadataResult {
-        val cacheKey = createCacheKey(scrobbleData.artist, scrobbleData.track)
-        var track = deezerTracksCache[cacheKey]
+        val artistName = scrobbleData.albumArtist ?: scrobbleData.artist
+        val trackCacheKey = createCacheKey(artistName, "tr:" + scrobbleData.track)
+        val albumCacheKey = if (scrobbleData.album != null)
+            createCacheKey(artistName, "al:" + scrobbleData.album)
+        else
+            null
+        var cachedAlbum =
+            albumCacheKey?.let { altSourceAlbumsCache[it] } ?: altSourceAlbumsCache[trackCacheKey]
 
-        if (track == null) {
-            Requesters.deezerRequester.searchTrack(
-                scrobbleData.artist,
-                scrobbleData.track,
-                limit = 5
-            ).onFailure {
-                Logger.w(it) { "Failed to search Deezer for track" }
-            }.onSuccess {
-                track = it.data.firstOrNull {
-                    it.title.equals(scrobbleData.track, ignoreCase = true)
-                    // the album may be absent in scrobbleData, and the artist may contain multiple artists,
-                    // so we don't check them here
+        if (cachedAlbum == null) {
+            if (scrobbleData.album != null) {
+                requester.searchAlbums(
+                    "\"$artistName\" \"${scrobbleData.album}\"",
+                    limit = 5
+                ).onFailure {
+                    Logger.w(it) { "Failed to search Deezer for album" }
+                }.onSuccess {
+                    Logger.d { "deezer albums: ${it.joinToString("\n")}" }
+                    cachedAlbum = it.firstOrNull {
+                        it.name.comparableTitle() == scrobbleData.album.comparableTitle()
+                    }
+                }
+            } else {
+                requester.searchTracks(
+                    "\"${scrobbleData.artist}\" \"${scrobbleData.track}\"",
+                    limit = 5
+                ).onFailure {
+                    Logger.w(it) { "Failed to search Deezer for track" }
+                }.onSuccess {
+                    Logger.d { "deezer tracks: ${it.joinToString("\n")}" }
+                    cachedAlbum = it.firstOrNull {
+                        it.name.comparableTitle() == scrobbleData.track.comparableTitle()
+                        // the album may be absent in scrobbleData, and the artist may contain multiple artists,
+                        // so we don't check them here
+                    }?.album
                 }
             }
         }
 
-        if (track != null) {
-            deezerTracksCache.put(cacheKey, track)
-
+        if (cachedAlbum != null) {
             val sd = scrobbleData.copy(
-                artist = track.artist.name,
-                albumArtist = null,
-                album = scrobbleData.album ?: track.album.title
+                album = scrobbleData.album ?: cachedAlbum.name
+            )
+
+            altSourceAlbumsCache.put(trackCacheKey, cachedAlbum)
+            altSourceAlbumsCache.put(
+                albumCacheKey ?: createCacheKey(artistName, "al:" + sd.album),
+                cachedAlbum
             )
 
             return AdditionalMetadataResult(
                 scrobbleData = sd,
-                artUrl = track.album.cover_medium,
+                artUrl = cachedAlbum.image?.medium,
             )
         }
 
