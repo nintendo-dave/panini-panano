@@ -44,20 +44,21 @@ object NotificationCoverUpload {
 
     private data class Host(val url: String, val style: ApiStyle, val timeParam: String?)
 
-    // tried in order; the temp hosts first, permanent catbox as last resort.
-    // note: trailing slashes matter - without them some hosts 301-redirect and
-    // okhttp turns the POST into a GET (405)
+    // tried in order; hosts serving proper image/* content types first.
+    // tmpfiles.org serves application/octet-stream and files expire after 60min,
+    // so it is only a last resort (Discord's media proxy and Coil reject octet-stream)
     private val UPLOAD_HOSTS = listOf(
         Host("https://litterbox.catbox.moe/resources/internals/api.php", ApiStyle.CATBOX, "72h"),
-        Host("https://bashupload.com/", ApiStyle.RAW_PUT, null),
-        Host("https://tmpfiles.org/api/v1/upload", ApiStyle.JSON_FILES, null),
+        Host("https://0x0.at/", ApiStyle.ZERO_X0, null),
         Host("https://uguu.se/api.php", ApiStyle.JSON_FILES, null),
         Host("https://catbox.moe/resources/internals/api.php", ApiStyle.CATBOX, null),
+        Host("https://bashupload.com/", ApiStyle.RAW_PUT, null),
+        Host("https://tmpfiles.org/api/v1/upload", ApiStyle.JSON_FILES, null),
     )
 
-    // some hosts reject the default okhttp user agent
+    // some hosts reject the default okhttp user agent or mobile UAs
     private const val USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -171,12 +172,16 @@ object NotificationCoverUpload {
             val fileKey = if (urlCache.containsKey(key)) "$key-$maxDim" else key.toString()
 
             for (host in UPLOAD_HOSTS) {
-                val uploaded = tryUpload(host, bytes, fileKey)
-                if (uploaded != null) {
-                    urlCache[key] = uploaded to maxDim
-                    Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via ${host.url}: $uploaded" }
-                    return@withContext uploaded
+                val uploaded = tryUpload(host, bytes, fileKey) ?: continue
+                // Discord's media proxy and Coil only accept real image content
+                // types, so verify before accepting the url
+                if (!isImageUrl(uploaded)) {
+                    Logger.w(TAG) { "${host.url} returned non-image content for $uploaded, skipping" }
+                    continue
                 }
+                urlCache[key] = uploaded to maxDim
+                Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via ${host.url}: $uploaded" }
+                return@withContext uploaded
             }
 
             lastFailureMs = System.currentTimeMillis()
@@ -184,6 +189,18 @@ object NotificationCoverUpload {
             null
         }
     }
+
+    private fun isImageUrl(url: String): Boolean = runCatching {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Range", "bytes=0-0")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            response.header("Content-Type")?.startsWith("image/") == true
+        }
+    }.getOrDefault(false)
 
     private fun tryUpload(
         host: Host,
