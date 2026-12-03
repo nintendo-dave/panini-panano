@@ -322,14 +322,31 @@ class NLService : NotificationListenerService() {
             if (sessListener?.shouldScrobble(pkg) != true) return
 
             val prefs = mainPrefs.data.first()
-            if (!prefs.discordRpc.enabled) return
-            if (pkg !in prefs.notificationCoverPackages) return
+            if (!prefs.discordRpc.enabled) {
+                Logger.d { "noti cover: discordRpc disabled" }
+                return
+            }
+            if (pkg !in prefs.notificationCoverPackages) {
+                Logger.d { "noti cover: toggle off for $pkg" }
+                return
+            }
 
-            val trackInfo = sessListener?.findTrackerByAppId(pkg)?.trackInfo ?: return
-            if (!trackInfo.isPlaying) return
+            val trackInfo = sessListener?.findTrackerByAppId(pkg)?.trackInfo
+            if (trackInfo == null || !trackInfo.isPlaying) {
+                Logger.d { "noti cover: no playing tracker for $pkg" }
+                return
+            }
 
-            val bitmap = NotificationCoverUpload.extractBitmap(sbn.notification) ?: return
-            val url = NotificationCoverUpload.uploadCover(bitmap, trackInfo.hash) ?: return
+            val bitmap = NotificationCoverUpload.extractBitmap(sbn.notification)
+            if (bitmap == null) {
+                Logger.d { "noti cover: no bitmap in notification of $pkg" }
+                return
+            }
+            val url = NotificationCoverUpload.uploadCover(bitmap, trackInfo.hash)
+            if (url == null) {
+                Logger.d { "noti cover: upload failed/throttled for $pkg" }
+                return
+            }
 
             Logger.d { "using notification cover art for $pkg: $url" }
             notifyPlayingTrackEvent(PlayingTrackNotifyEvent.ArtUrlFetched(trackInfo.hash, url))
