@@ -21,6 +21,9 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.Executors
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 private fun String.toExternalImageKey(): String {
     if (!startsWith("https://") && !startsWith("http://")) return this
@@ -28,9 +31,6 @@ private fun String.toExternalImageKey(): String {
         .encodeToString(toByteArray(Charsets.UTF_8))
     return "mp:external/$encoded/cover.jpg"
 }
-import java.util.concurrent.Executors
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 
 /*
  * needs
