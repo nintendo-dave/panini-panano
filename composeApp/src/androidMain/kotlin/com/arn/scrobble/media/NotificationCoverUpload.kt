@@ -288,13 +288,16 @@ object NotificationCoverUpload {
     }
 
     private fun isImageUrl(url: String): Boolean = runCatching {
+        // plain GET like a browser - a Range request can make CDNs (Cloudflare)
+        // answer with a challenge page instead of the image
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
-            .header("Range", "bytes=0-0")
             .get()
             .build()
         client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return false
+            response.body?.close()
             response.header("Content-Type")?.startsWith("image/") == true
         }
     }.getOrDefault(false)
