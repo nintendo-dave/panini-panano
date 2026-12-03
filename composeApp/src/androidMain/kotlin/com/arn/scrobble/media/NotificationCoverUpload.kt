@@ -40,17 +40,20 @@ object NotificationCoverUpload {
     private const val MIN_UPLOAD_INTERVAL_MS = 10_000L
     private const val FAILURE_BACKOFF_MS = 60_000L
 
-    private enum class ApiStyle { CATBOX, ZERO_X0, JSON_FILES, PIXELDRAIN }
+    private enum class ApiStyle { CATBOX, ZERO_X0, JSON_FILES, RAW_PUT }
 
     private data class Host(val url: String, val style: ApiStyle, val timeParam: String?)
 
-    // tried in order; litterbox/0x0/uguu/oshi are temporary, pixeldrain/catbox are permanent (last resorts)
+    // tried in order; the temp hosts first, permanent catbox as last resort.
+    // note: trailing slashes matter - without them some hosts 301-redirect and
+    // okhttp turns the POST into a GET (405)
     private val UPLOAD_HOSTS = listOf(
         Host("https://litterbox.catbox.moe/resources/internals/api.php", ApiStyle.CATBOX, "72h"),
-        Host("https://0x0.at", ApiStyle.ZERO_X0, null),
+        Host("https://0x0.at/", ApiStyle.ZERO_X0, null),
+        Host("https://x0.at/", ApiStyle.ZERO_X0, null),
+        Host("https://bashupload.com/", ApiStyle.RAW_PUT, null),
+        Host("https://tmpfiles.org/api/v1/upload", ApiStyle.JSON_FILES, null),
         Host("https://uguu.se/api.php", ApiStyle.JSON_FILES, null),
-        Host("https://oshi.at/api.php", ApiStyle.JSON_FILES, null),
-        Host("https://pixeldrain.com/api/file", ApiStyle.PIXELDRAIN, null),
         Host("https://catbox.moe/resources/internals/api.php", ApiStyle.CATBOX, null),
     )
 
@@ -192,32 +195,45 @@ object NotificationCoverUpload {
         val fileName = "cover_$key.jpg"
         val fileBody = bytes.toRequestBody("image/jpeg".toMediaType())
 
-        val bodyBuilder = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
+        val requestBuilder = Request.Builder()
+            .url(host.url)
+            .header("User-Agent", USER_AGENT)
 
         when (host.style) {
-            ApiStyle.CATBOX -> {
-                bodyBuilder.addFormDataPart("reqtype", "fileupload")
-                host.timeParam?.let { bodyBuilder.addFormDataPart("time", it) }
-                bodyBuilder.addFormDataPart("fileToUpload", fileName, fileBody)
+            ApiStyle.RAW_PUT -> {
+                // bashupload style: raw body PUT, plain text url response
+                requestBuilder.put(fileBody)
             }
 
-            ApiStyle.ZERO_X0, ApiStyle.PIXELDRAIN -> {
-                bodyBuilder.addFormDataPart("file", fileName, fileBody)
-            }
+            else -> {
+                val bodyBuilder = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
 
-            ApiStyle.JSON_FILES -> {
-                bodyBuilder.addFormDataPart("files[]", fileName, fileBody)
+                when (host.style) {
+                    ApiStyle.CATBOX -> {
+                        bodyBuilder.addFormDataPart("reqtype", "fileupload")
+                        host.timeParam?.let { bodyBuilder.addFormDataPart("time", it) }
+                        bodyBuilder.addFormDataPart("fileToUpload", fileName, fileBody)
+                    }
+
+                    ApiStyle.ZERO_X0 -> {
+                        bodyBuilder.addFormDataPart("file", fileName, fileBody)
+                    }
+
+                    ApiStyle.JSON_FILES -> {
+                        // uguu/tmpfiles style: files[]/file field, JSON response
+                        bodyBuilder.addFormDataPart("files[]", fileName, fileBody)
+                        bodyBuilder.addFormDataPart("file", fileName, fileBody)
+                    }
+
+                    ApiStyle.RAW_PUT -> {}
+                }
+
+                requestBuilder.post(bodyBuilder.build())
             }
         }
 
-        val request = Request.Builder()
-            .url(host.url)
-            .header("User-Agent", USER_AGENT)
-            .post(bodyBuilder.build())
-            .build()
-
-        val response = client.newCall(request).execute()
+        val response = client.newCall(requestBuilder.build()).execute()
         val text = response.body?.string().orEmpty().trim()
         if (!response.isSuccessful) {
             Logger.w(TAG) { "upload to ${host.url} failed: ${response.code} ${text.take(120)}" }
@@ -225,15 +241,11 @@ object NotificationCoverUpload {
         }
 
         when (host.style) {
-            ApiStyle.CATBOX, ApiStyle.ZERO_X0 ->
+            ApiStyle.CATBOX, ApiStyle.ZERO_X0, ApiStyle.RAW_PUT ->
                 text.takeIf { it.startsWith("https://") }
 
             ApiStyle.JSON_FILES ->
                 Regex("\"url\"\\s*:\\s*\"(https://[^\"]+)\"").find(text)?.groupValues?.get(1)
-
-            ApiStyle.PIXELDRAIN ->
-                Regex("\"id\"\\s*:\\s*\"([^\"]+)\"").find(text)?.groupValues?.get(1)
-                    ?.let { "https://pixeldrain.com/api/file/$it" }
         }
     }.onFailure {
         Logger.w(TAG, it) { "upload to ${host.url} errored" }
