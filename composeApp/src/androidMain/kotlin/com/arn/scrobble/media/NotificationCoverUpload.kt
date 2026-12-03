@@ -2,9 +2,13 @@ package com.arn.scrobble.media
 
 import android.app.Notification
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Icon
+import android.media.MediaMetadata
 import android.os.Build
 import android.os.Bundle
 import co.touchlab.kermit.Logger
+import com.arn.scrobble.utils.AndroidStuff
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -55,14 +59,43 @@ object NotificationCoverUpload {
 
     private fun extractBitmapFromExtras(extras: Bundle): Bitmap? {
         for (key in listOf(Notification.EXTRA_LARGE_ICON, Notification.EXTRA_PICTURE)) {
-            val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-                extras.getParcelable(key, Bitmap::class.java)
+            // on Android 13+ the large icon may be an Icon instead of a Bitmap
+            val value = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                extras.getParcelable(key, Any::class.java)
             else
                 @Suppress("DEPRECATION") extras.getParcelable(key)
-            if (bmp is Bitmap && bmp.width > 0 && bmp.height > 0) return bmp
+            when (value) {
+                is Bitmap -> if (value.width > 0 && value.height > 0) return value
+                is Icon -> iconToBitmap(value)?.let { return it }
+            }
         }
         return null
     }
+
+    /** Fallback: cover bitmap from the media session metadata itself. */
+    fun extractBitmapFromMetadata(metadata: MediaMetadata): Bitmap? {
+        metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?.takeIf { it.width > 0 && it.height > 0 }?.let { return it }
+        metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?.takeIf { it.width > 0 && it.height > 0 }?.let { return it }
+        metadata.description?.iconBitmap
+            ?.takeIf { it.width > 0 && it.height > 0 }?.let { return it }
+        return null
+    }
+
+    private fun iconToBitmap(icon: Icon): Bitmap? = runCatching {
+        val drawable = icon.loadDrawable(AndroidStuff.applicationContext) ?: return null
+        if (drawable.intrinsicWidth <= 0 || drawable.intrinsicHeight <= 0) return null
+        val bmp = Bitmap.createBitmap(
+            drawable.intrinsicWidth,
+            drawable.intrinsicHeight,
+            Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(bmp)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        bmp
+    }.getOrNull()
 
     /**
      * Uploads [bitmap] to litterbox and returns the resulting https url,

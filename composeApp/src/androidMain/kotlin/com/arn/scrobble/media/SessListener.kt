@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import pano_scrobbler.composeapp.generated.resources.Res
@@ -254,6 +255,10 @@ class SessListener(
                 val (metadataInfo, ignoreScrobble) = transformMediaMetadata(trackInfo, metadata)
 
                 metadataChanged(metadataInfo, ignoreScrobble)
+
+                scope.launch {
+                    uploadMetadataCoverIfEnabled(trackInfo, metadata)
+                }
             }
 
             @Synchronized
@@ -286,6 +291,33 @@ class SessListener(
             override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) {
                 Logger.d { "audioinfo updated ${trackInfo.appId}: $info" }
             }
+        }
+    }
+
+    /**
+     * Fallback for apps whose media notification carries no bitmap: uses the
+     * cover bitmap from the media session metadata instead. Same per-app toggle
+     * (notificationCoverPackages) and same litterbox upload as the notification
+     * path in NLService.
+     */
+    private suspend fun uploadMetadataCoverIfEnabled(
+        trackInfo: PlayingTrackInfo,
+        metadata: MediaMetadata,
+    ) {
+        try {
+            val prefs = mainPrefs.data.first()
+            if (!prefs.discordRpc.enabled) return
+            if (trackInfo.appId !in prefs.notificationCoverPackages) return
+            if (!trackInfo.isPlaying) return
+            if (trackInfo.artUrlState.url != null) return
+
+            val bitmap = NotificationCoverUpload.extractBitmapFromMetadata(metadata) ?: return
+            val url = NotificationCoverUpload.uploadCover(bitmap, trackInfo.hash) ?: return
+
+            Logger.d { "using metadata cover art for ${trackInfo.appId}: $url" }
+            notifyPlayingTrackEvent(PlayingTrackNotifyEvent.ArtUrlFetched(trackInfo.hash, url))
+        } catch (e: Exception) {
+            Logger.w(e) { "failed to upload metadata cover" }
         }
     }
 }
