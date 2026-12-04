@@ -45,7 +45,7 @@ object NotificationCoverUpload {
     private const val MIN_UPLOAD_INTERVAL_MS = 10_000L
     private const val FAILURE_BACKOFF_MS = 60_000L
 
-    private enum class ApiStyle { CATBOX, ZERO_X0, JSON_FILES, RAW_PUT, CUSTOM }
+    private enum class ApiStyle { CATBOX, ZERO_X0, JSON_FILES, RAW_PUT, CUSTOM, IMGUR }
 
     private data class Host(val url: String, val style: ApiStyle, val timeParam: String?, val authToken: String = "")
 
@@ -182,14 +182,16 @@ object NotificationCoverUpload {
             val prefs = PlatformStuff.mainPrefs.data.first()
             val customUrl = prefs.customCoverUploadUrl.trim().trimEnd('/')
             if (customUrl.isNotEmpty()) {
+                // imgur has its own api shape: POST /3/image, Client-ID header, data.link response
+                val isImgur = customUrl.contains("imgur")
                 val customHost = Host(
-                    "$customUrl/api/upload",
-                    ApiStyle.CUSTOM,
+                    if (isImgur) "https://api.imgur.com/3/image" else "$customUrl/api/upload",
+                    if (isImgur) ApiStyle.IMGUR else ApiStyle.CUSTOM,
                     null,
                     prefs.customCoverUploadToken.trim()
                 )
                 val uploaded = tryUpload(customHost, bytes, fileKey)
-                if (uploaded != null && isImageUrl(uploaded)) {
+                if (uploaded != null && (isKnownImageHost(uploaded) || isImageUrl(uploaded))) {
                     urlCache[key] = uploaded to maxDim
                     Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via custom host $customUrl: $uploaded" }
                     return@withContext uploaded
@@ -318,7 +320,7 @@ object NotificationCoverUpload {
 
     private val KNOWN_IMAGE_HOSTS = listOf(
         "files.catbox.moe", "litter.catbox.moe", "uguu.se", "i.uguu.se",
-        "0x0.at", "x0.at", "bashupload.com",
+        "0x0.at", "x0.at", "bashupload.com", "i.imgur.com",
     )
 
     private fun isKnownImageHost(url: String): Boolean =
@@ -351,8 +353,13 @@ object NotificationCoverUpload {
             .url(host.url)
             .header("User-Agent", USER_AGENT)
 
-        if (host.authToken.isNotEmpty())
-            requestBuilder.header("Authorization", host.authToken)
+        if (host.authToken.isNotEmpty()) {
+            // imgur expects "Client-ID <id>", zipline-style hosts a raw token
+            requestBuilder.header(
+                "Authorization",
+                if (host.style == ApiStyle.IMGUR) "Client-ID ${host.authToken}" else host.authToken
+            )
+        }
 
         when (host.style) {
             ApiStyle.RAW_PUT -> {
@@ -381,6 +388,11 @@ object NotificationCoverUpload {
                         bodyBuilder.addFormDataPart("file", fileName, fileBody)
                     }
 
+                    ApiStyle.IMGUR -> {
+                        // imgur: field "image", response {"data":{"link": ...}}
+                        bodyBuilder.addFormDataPart("image", fileName, fileBody)
+                    }
+
                     ApiStyle.RAW_PUT -> {}
                 }
 
@@ -399,8 +411,11 @@ object NotificationCoverUpload {
             ApiStyle.CATBOX, ApiStyle.ZERO_X0, ApiStyle.RAW_PUT ->
                 text.takeIf { it.startsWith("https://") }
 
-            ApiStyle.JSON_FILES ->
+            ApiStyle.JSON_FILES, ApiStyle.CUSTOM ->
                 Regex("\"url\"\\s*:\\s*\"(https://[^\"]+)\"").find(text)?.groupValues?.get(1)
+
+            ApiStyle.IMGUR ->
+                Regex("\"link\"\\s*:\\s*\"(https://[^\"]+)\"").find(text)?.groupValues?.get(1)
         }
     }.onFailure {
         Logger.w(TAG, it) { "upload to ${host.url} errored" }
