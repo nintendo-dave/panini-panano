@@ -19,6 +19,7 @@ import com.arn.scrobble.R
 import com.arn.scrobble.navigation.LocalActivityRestoredFlag
 import com.arn.scrobble.themes.AppTheme
 import com.arn.scrobble.themes.LocalThemeAttributes
+import com.arn.scrobble.utils.AndroidStuff
 import com.arn.scrobble.utils.AndroidStuff.prolongSplashScreen
 import com.arn.scrobble.utils.PlatformStuff
 import com.arn.scrobble.utils.Stuff
