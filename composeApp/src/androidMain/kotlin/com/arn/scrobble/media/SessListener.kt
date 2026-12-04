@@ -322,7 +322,12 @@ class SessListener(
             Logger.d { "metadata cover check: app=${trackInfo.appId} bitmap=${bitmap != null} playing=${trackInfo.isPlaying}" }
             if (bitmap == null) return
 
-            val url = NotificationCoverUpload.uploadCover(bitmap, trackInfo.hash)
+            val url = NotificationCoverUpload.uploadCover(
+                bitmap,
+                NotificationCoverUpload.coverCacheKey(
+                    trackInfo.artist, trackInfo.albumArtist, trackInfo.album, trackInfo.hash
+                )
+            )
             Logger.d { "metadata cover: upload url=$url" }
             if (url == null) return
 

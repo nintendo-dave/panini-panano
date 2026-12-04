@@ -13,6 +13,12 @@ import android.provider.MediaStore
 import co.touchlab.kermit.Logger
 import com.arn.scrobble.utils.AndroidStuff
 import com.arn.scrobble.utils.PlatformStuff
+import com.arn.scrobble.utils.Stuff
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -25,6 +31,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.NetworkInterface
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -78,7 +85,7 @@ object NotificationCoverUpload {
     // hash -> (url, maxDimension of the uploaded bitmap), so a bigger cover
     // found later (e.g. full-size ALBUM_ART instead of the small notification
     // icon) replaces the previous upload
-    private val urlCache = ConcurrentHashMap<Int, Pair<String, Int>>()
+    private val urlCache = ConcurrentHashMap<String, Pair<String, Int>>()
 
     @Volatile
     private var lastUploadMs = 0L
@@ -155,15 +162,60 @@ object NotificationCoverUpload {
     }.getOrNull()
 
     /**
-     * Uploads [bitmap] to litterbox and returns the resulting https url,
-     * or null if the upload failed / was throttled / is cached away.
+     * Cache key for a cover: by album when known (one cover per album, shared
+     * across all its tracks and across app restarts), else by track hash.
      */
-    suspend fun uploadCover(bitmap: Bitmap, key: Int): String? {
+    fun coverCacheKey(artist: String, albumArtist: String?, album: String?, hash: Int): String {
+        val albumT = album?.trim().orEmpty()
+        val artistT = (albumArtist ?: artist).trim()
+        return if (albumT.isNotEmpty()) "album|$artistT|$albumT" else "track|$hash"
+    }
+
+    // persisted across restarts: cacheKey -> public url (catbox etc. are permanent).
+    // local fallback urls are intentionally NOT persisted (server restarts with the app)
+    private val persistentCacheFile: File
+        get() = PlatformStuff.cacheDir.resolve("cover-upload-cache.json")
+
+    private val persistentCache: MutableMap<String, String> by lazy {
+        runCatching {
+            val f = persistentCacheFile
+            if (!f.exists()) mutableMapOf()
+            else Stuff.myJson.parseToJsonElement(f.readText()).jsonObject
+                .mapValues { it.value.jsonPrimitive.content }
+                .toMutableMap()
+        }.getOrDefault(mutableMapOf())
+    }
+
+    private fun savePersistentCache() = runCatching {
+        if (persistentCache.size > 1000) {
+            // drop oldest half
+            persistentCache.entries.take(persistentCache.size / 2).forEach { persistentCache.remove(it.key) }
+        }
+        val obj = buildJsonObject {
+            persistentCache.forEach { (k, v) -> put(k, v) }
+        }
+        persistentCacheFile.writeText(Stuff.myJson.encodeToString(JsonObject.serializer(), obj))
+    }
+
+    /**
+     * Uploads [bitmap] and returns the resulting url, or a cached one.
+     * Returns null if the upload failed / was throttled.
+     */
+    suspend fun uploadCover(bitmap: Bitmap, key: String): String? {
         val maxDim = maxOf(bitmap.width, bitmap.height)
 
-        // already uploaded same-or-bigger cover for this track
+        // already uploaded same-or-bigger cover for this album/track (memory)
         urlCache[key]?.let { (url, dim) ->
             if (maxDim <= dim) return url
+        }
+
+        // persisted from a previous app run (public urls only)
+        persistentCache[key]?.let { url ->
+            if (url.startsWith("https://")) {
+                urlCache[key] = url to maxDim
+                Logger.d(TAG) { "cover for $key reused from persistent cache: $url" }
+                return url
+            }
         }
 
         val now = System.currentTimeMillis()
@@ -177,8 +229,9 @@ object NotificationCoverUpload {
                 if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, it)) return@withContext null
             }.toByteArray()
 
-            // distinct file name per resolution so hosts don't dedupe/collide
-            val fileKey = if (urlCache.containsKey(key)) "$key-$maxDim" else key.toString()
+            // stable file name from content hash: hosts dedupe identical files
+            val fileKey = MessageDigest.getInstance("MD5").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
 
             // user-configured custom host (zipline-compatible) goes first
             val prefs = PlatformStuff.mainPrefs.data.first()
@@ -195,6 +248,10 @@ object NotificationCoverUpload {
                 val uploaded = tryUpload(customHost, bytes, fileKey)
                 if (uploaded != null && (isKnownImageHost(uploaded) || isImageUrl(uploaded))) {
                     urlCache[key] = uploaded to maxDim
+                    if (uploaded.startsWith("https://")) {
+                        persistentCache[key] = uploaded
+                        savePersistentCache()
+                    }
                     Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via custom host $customUrl: $uploaded" }
                     return@withContext uploaded
                 }
@@ -212,6 +269,10 @@ object NotificationCoverUpload {
                     continue
                 }
                 urlCache[key] = uploaded to maxDim
+                if (uploaded.startsWith("https://")) {
+                    persistentCache[key] = uploaded
+                    savePersistentCache()
+                }
                 Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via ${host.url}: $uploaded" }
                 return@withContext uploaded
             }

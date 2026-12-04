@@ -341,7 +341,12 @@ class NLService : NotificationListenerService() {
             Logger.d { "noti cover: bitmap=${bitmap != null} ${bitmap?.let { "${it.width}x${it.height}" }}" }
             if (bitmap == null) return
 
-            val url = NotificationCoverUpload.uploadCover(bitmap, trackInfo.hash)
+            val url = NotificationCoverUpload.uploadCover(
+                bitmap,
+                NotificationCoverUpload.coverCacheKey(
+                    trackInfo.artist, trackInfo.albumArtist, trackInfo.album, trackInfo.hash
+                )
+            )
             Logger.d { "noti cover: upload url=$url" }
             if (url == null) return
 
