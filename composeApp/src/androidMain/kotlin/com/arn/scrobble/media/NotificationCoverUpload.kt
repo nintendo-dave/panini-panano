@@ -22,6 +22,8 @@ import kotlinx.serialization.json.put
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -86,6 +88,8 @@ object NotificationCoverUpload {
     // found later (e.g. full-size ALBUM_ART instead of the small notification
     // icon) replaces the previous upload
     private val urlCache = ConcurrentHashMap<String, Pair<String, Int>>()
+
+    private val uploadMutex = Mutex()
 
     @Volatile
     private var lastUploadMs = 0L
@@ -218,12 +222,26 @@ object NotificationCoverUpload {
             }
         }
 
-        val now = System.currentTimeMillis()
-        if (now - lastFailureMs < FAILURE_BACKOFF_MS) return null
-        if (now - lastUploadMs < MIN_UPLOAD_INTERVAL_MS) return null
-        lastUploadMs = now
+        // serialize uploads: throttle check+set and the cache fill must be atomic,
+        // otherwise two tracks of the same album starting together both upload
+        return uploadMutex.withLock {
+            // re-check caches under the lock (another coroutine may have filled them)
+            urlCache[key]?.let { (url, dim) ->
+                if (maxDim <= dim) return@withLock url
+            }
+            persistentCache[key]?.let { url ->
+                if (url.startsWith("https://")) {
+                    urlCache[key] = url to maxDim
+                    return@withLock url
+                }
+            }
 
-        return withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            if (now - lastFailureMs < FAILURE_BACKOFF_MS) return@withLock null
+            if (now - lastUploadMs < MIN_UPLOAD_INTERVAL_MS) return@withLock null
+            lastUploadMs = now
+
+            withContext(Dispatchers.IO) {
             val scaled = scaleDown(bitmap)
             val bytes = ByteArrayOutputStream().also {
                 if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, it)) return@withContext null
@@ -290,6 +308,7 @@ object NotificationCoverUpload {
             lastFailureMs = System.currentTimeMillis()
             Logger.w(TAG) { "all upload hosts failed for cover $key (${maxDim}px)" }
             null
+            }
         }
     }
 
