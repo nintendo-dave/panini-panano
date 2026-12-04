@@ -268,7 +268,9 @@ object NotificationCoverUpload {
             lastUploadMs = now
 
             withContext(Dispatchers.IO) {
-            val scaled = scaleDown(bitmap)
+            // JPEG has no alpha channel - flatten transparent PNGs onto white,
+            // otherwise Discord renders them as blank/transparent instead of the art
+            val scaled = flattenAlpha(scaleDown(bitmap))
             val bytes = ByteArrayOutputStream().also {
                 if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, it)) return@withContext null
             }.toByteArray()
@@ -416,7 +418,7 @@ object NotificationCoverUpload {
             }
             if (urlCache.size > 500) urlCache.clear()
             file.outputStream().use { out ->
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) return null
+                if (!flattenAlpha(bitmap).compress(Bitmap.CompressFormat.JPEG, 90, out)) return null
             }
             "http://${server.hostname}:${server.listeningPort}/cover/$safeKey.jpg"
         } catch (e: Exception) {
@@ -547,6 +549,15 @@ object NotificationCoverUpload {
     }.onFailure {
         Logger.w(TAG, it) { "upload to ${host.url} errored" }
     }.getOrNull()
+
+    private fun flattenAlpha(bitmap: Bitmap): Bitmap {
+        if (!bitmap.hasAlpha()) return bitmap
+        val out = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        canvas.drawBitmap(bitmap, 0f, 0f, null)
+        return out
+    }
 
     private fun scaleDown(bitmap: Bitmap): Bitmap {
         val max = maxOf(bitmap.width, bitmap.height)
