@@ -1,15 +1,19 @@
 package com.arn.scrobble.media
 
+import android.Manifest
 import android.app.Notification
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import co.touchlab.kermit.Logger
 import com.arn.scrobble.utils.AndroidStuff
 import com.arn.scrobble.utils.PlatformStuff
@@ -140,6 +144,51 @@ object NotificationCoverUpload {
             .filter { it.width > 0 && it.height > 0 }
             .maxByOrNull { maxOf(it.width, it.height) }
     }
+
+    /**
+     * Reads the cover EMBEDDED IN THE AUDIO FILE itself (per-file art, e.g. each
+     * ripped track having its own picture), via MediaStore + MediaMetadataRetriever.
+     * Needs READ_MEDIA_AUDIO (API 33+) / READ_EXTERNAL_STORAGE (<=32).
+     * Returns null without the permission or when the file has no embedded art.
+     */
+    fun extractBitmapFromMediaFile(title: String, artist: String, album: String?): Bitmap? = runCatching {
+        val context = AndroidStuff.applicationContext
+        val perm = if (Build.VERSION.SDK_INT >= 33)
+            Manifest.permission.READ_MEDIA_AUDIO
+        else
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        if (ContextCompat.checkSelfPermission(context, perm) != PackageManager.PERMISSION_GRANTED)
+            return null
+
+        val args = mutableListOf(title.trim(), artist.trim())
+        var selection =
+            "${MediaStore.Audio.Media.TITLE} = ? AND ${MediaStore.Audio.Media.ARTIST} = ?"
+        album?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            selection += " AND ${MediaStore.Audio.Media.ALBUM} = ?"
+            args.add(it)
+        }
+
+        val cursor = context.contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Audio.Media.DATA),
+            selection,
+            args.toTypedArray(),
+            null
+        ) ?: return null
+
+        cursor.use {
+            if (!it.moveToFirst()) return null
+            val path = it.getString(0) ?: return null
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(path)
+                val pic = retriever.extractEmbeddedPicture() ?: return null
+                BitmapFactory.decodeByteArray(pic, 0, pic.size)
+            } finally {
+                retriever.close()
+            }
+        }
+    }.getOrNull()
 
     private fun albumArtFromMediaStore(albumId: Long): Bitmap? = runCatching {
         val uri = Uri.withAppendedPath(

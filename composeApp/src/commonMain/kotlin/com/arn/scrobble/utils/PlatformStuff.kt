@@ -32,6 +32,9 @@ expect object PlatformStuff {
 
     val isDesktop: Boolean
 
+    /** Android: request READ_MEDIA_AUDIO/READ_EXTERNAL_STORAGE if not granted (for per-file cover art) */
+    fun requestMediaAudioPermissionIfNeeded()
+
     val hasSystemLocaleStore: Boolean
 
     val appIdPlaceholder: String

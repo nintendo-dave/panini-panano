@@ -255,6 +255,7 @@ fun AppListScreen(
                         selectedPackages.contains(appItem.appId)
                     ) {
                         {
+                            PlatformStuff.requestMediaAudioPermissionIfNeeded()
                             Stuff.appScope.launch {
                                 PlatformStuff.mainPrefs.updateData {
                                     it.setNotificationCoverEnabled(

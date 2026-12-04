@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.Manifest
 import android.content.pm.PackageManager
 import android.media.MediaMetadata
 import android.os.Build
@@ -17,6 +18,7 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.core.content.ContextCompat
 import androidx.annotation.RequiresApi
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
@@ -49,6 +51,20 @@ object AndroidStuff {
     )
 
     lateinit var applicationContext: Context
+
+    @Volatile
+    var currentActivity: ComponentActivity? = null
+
+    fun requestMediaAudioPermissionIfNeeded() {
+        val activity = currentActivity ?: return
+        val perm = if (Build.VERSION.SDK_INT >= 33)
+            Manifest.permission.READ_MEDIA_AUDIO
+        else
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        if (ContextCompat.checkSelfPermission(activity, perm) != PackageManager.PERMISSION_GRANTED) {
+            activity.permissionLauncher.launch(perm)
+        }
+    }
 
     val isMainProcess by lazy {
         val procName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

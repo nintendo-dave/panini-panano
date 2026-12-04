@@ -59,6 +59,10 @@ import java.util.concurrent.TimeUnit
 
 actual object PlatformStuff {
 
+    actual fun requestMediaAudioPermissionIfNeeded() {
+        AndroidStuff.requestMediaAudioPermissionIfNeeded()
+    }
+
     actual val mainPrefs by lazy {
         MultiProcessDataStoreFactory.create(
             serializer = MainPrefs.dataStoreSerializer,

@@ -28,11 +28,17 @@ open class MainActivity : ComponentActivity() {
     protected open val isDialogActivity = false
     private val isTranslucentMarkerFile by lazy { noBackupFilesDir.resolve("is_translucent") }
 
+    val permissionLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { /* result handled by callers that care */ }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val restoredState = savedInstanceState
             ?: intent.getBundleExtra(MANUAL_SAVED_STATE)
 
         super.onCreate(restoredState)
+
+        AndroidStuff.currentActivity = this
 
         enableEdgeToEdge(window)
 

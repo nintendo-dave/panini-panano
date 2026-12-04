@@ -318,7 +318,11 @@ class SessListener(
             if (trackInfo.artUrlState.url != null) return
             if (trackInfo.hash == 0) return // wait for real hash to avoid cache collisions
 
-            val bitmap = NotificationCoverUpload.extractBitmapFromMetadata(metadata)
+            // prefer the cover embedded in the audio FILE itself (per-track art);
+            // fall back to the session metadata (often just album-level art)
+            val bitmap = NotificationCoverUpload.extractBitmapFromMediaFile(
+                trackInfo.title, trackInfo.artist, trackInfo.album
+            ) ?: NotificationCoverUpload.extractBitmapFromMetadata(metadata)
             Logger.d { "metadata cover check: app=${trackInfo.appId} bitmap=${bitmap != null} playing=${trackInfo.isPlaying}" }
             if (bitmap == null) return
 
