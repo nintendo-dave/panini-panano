@@ -53,7 +53,7 @@ object AndroidStuff {
     lateinit var applicationContext: Context
 
     @Volatile
-    var currentActivity: ComponentActivity? = null
+    var currentActivity: com.arn.scrobble.main.MainActivity? = null
 
     fun requestMediaAudioPermissionIfNeeded() {
         val activity = currentActivity ?: return

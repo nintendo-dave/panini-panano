@@ -182,7 +182,7 @@ object NotificationCoverUpload {
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(path)
-                val pic = retriever.extractEmbeddedPicture() ?: return null
+                val pic = retriever.getEmbeddedPicture() ?: return null
                 BitmapFactory.decodeByteArray(pic, 0, pic.size)
             } finally {
                 retriever.close()
