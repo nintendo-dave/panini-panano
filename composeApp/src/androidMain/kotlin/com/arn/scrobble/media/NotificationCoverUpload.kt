@@ -247,9 +247,26 @@ object NotificationCoverUpload {
                 if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, it)) return@withContext null
             }.toByteArray()
 
-            // stable file name from content hash: hosts dedupe identical files
+            // content-hash of the (scaled) jpeg: identical images share one upload,
+            // no matter which album/track they came from
             val fileKey = MessageDigest.getInstance("MD5").digest(bytes)
                 .joinToString("") { "%02x".format(it) }
+            val contentKey = "content:$fileKey"
+
+            // content-level cache: same image already uploaded (this run or a previous one)
+            urlCache[contentKey]?.let { (url, _) ->
+                Logger.d(TAG) { "cover content $fileKey already uploaded, reusing: $url" }
+                urlCache[key] = url to maxDim
+                return@withContext url
+            }
+            persistentCache[contentKey]?.let { url ->
+                if (url.startsWith("https://")) {
+                    urlCache[contentKey] = url to maxDim
+                    urlCache[key] = url to maxDim
+                    Logger.d(TAG) { "cover content $fileKey reused from persistent cache: $url" }
+                    return@withContext url
+                }
+            }
 
             // user-configured custom host (zipline-compatible) goes first
             val prefs = PlatformStuff.mainPrefs.data.first()
@@ -266,8 +283,10 @@ object NotificationCoverUpload {
                 val uploaded = tryUpload(customHost, bytes, fileKey)
                 if (uploaded != null && (isKnownImageHost(uploaded) || isImageUrl(uploaded))) {
                     urlCache[key] = uploaded to maxDim
+                    urlCache[contentKey] = uploaded to maxDim
                     if (uploaded.startsWith("https://")) {
                         persistentCache[key] = uploaded
+                        persistentCache[contentKey] = uploaded
                         savePersistentCache()
                     }
                     Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via custom host $customUrl: $uploaded" }
@@ -287,8 +306,10 @@ object NotificationCoverUpload {
                     continue
                 }
                 urlCache[key] = uploaded to maxDim
+                urlCache[contentKey] = uploaded to maxDim
                 if (uploaded.startsWith("https://")) {
                     persistentCache[key] = uploaded
+                    persistentCache[contentKey] = uploaded
                     savePersistentCache()
                 }
                 Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via ${host.url}: $uploaded" }
@@ -301,6 +322,7 @@ object NotificationCoverUpload {
             val local = saveLocalCover(scaled, fileKey)
             if (local != null) {
                 urlCache[key] = local to maxDim
+                urlCache[contentKey] = local to maxDim
                 Logger.d(TAG) { "serving cover for $key (${maxDim}px) locally: $local" }
                 return@withContext local
             }
