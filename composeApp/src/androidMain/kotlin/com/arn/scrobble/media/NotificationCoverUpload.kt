@@ -268,12 +268,16 @@ object NotificationCoverUpload {
             lastUploadMs = now
 
             withContext(Dispatchers.IO) {
-            // JPEG has no alpha channel - flatten transparent PNGs onto white,
-            // otherwise Discord renders them as blank/transparent instead of the art
-            val scaled = flattenAlpha(scaleDown(bitmap))
+            val scaled = scaleDown(bitmap)
+            // keep alpha as PNG (Discord renders PNG transparency fine on the card);
+            // only flatten to JPEG when there is no alpha channel.
+            // (blank/transparent placeholders were already filtered by the callers)
+            val usePng = scaled.hasAlpha()
+            val format = if (usePng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
             val bytes = ByteArrayOutputStream().also {
-                if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, it)) return@withContext null
+                if (!scaled.compress(format, 90, it)) return@withContext null
             }.toByteArray()
+            val fileExt = if (usePng) "png" else "jpg"
 
             // content-hash of the (scaled) jpeg: identical images share one upload,
             // no matter which track/album they came from (memory + persisted)
@@ -307,7 +311,7 @@ object NotificationCoverUpload {
                     null,
                     prefs.customCoverUploadToken.trim()
                 )
-                val uploaded = tryUpload(customHost, bytes, fileKey)
+                val uploaded = tryUpload(customHost, bytes, "cover_$fileKey.$fileExt", "image/$fileExt")
                 if (uploaded != null && (isKnownImageHost(uploaded) || isImageUrl(uploaded))) {
                     urlCache[key] = uploaded to maxDim
                     urlCache[contentKey] = uploaded to maxDim
@@ -322,7 +326,7 @@ object NotificationCoverUpload {
             }
 
             for (host in UPLOAD_HOSTS) {
-                val uploaded = tryUpload(host, bytes, fileKey) ?: continue
+                val uploaded = tryUpload(host, bytes, "cover_$fileKey.$fileExt", "image/$fileExt") ?: continue
                 // Discord's media proxy and Coil only accept real image content
                 // types. Known image hosts are trusted without a probe (CDNs like
                 // Cloudflare answer okhttp probes with challenge pages, not images);
@@ -473,10 +477,10 @@ object NotificationCoverUpload {
     private fun tryUpload(
         host: Host,
         bytes: ByteArray,
-        key: String,
+        fileName: String,
+        contentType: String,
     ): String? = runCatching {
-        val fileName = "cover_$key.jpg"
-        val fileBody = bytes.toRequestBody("image/jpeg".toMediaType())
+        val fileBody = bytes.toRequestBody(contentType.toMediaType())
 
         val requestBuilder = Request.Builder()
             .url(host.url)
