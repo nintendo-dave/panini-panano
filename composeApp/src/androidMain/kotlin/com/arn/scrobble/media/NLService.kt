@@ -340,6 +340,10 @@ class NLService : NotificationListenerService() {
             val bitmap = NotificationCoverUpload.extractBitmap(sbn.notification)
             Logger.d { "noti cover: bitmap=${bitmap != null} ${bitmap?.let { "${it.width}x${it.height}" }}" }
             if (bitmap == null) return
+            if (bitmap.isMostlyTransparent()) {
+                Logger.d { "noti cover bitmap is blank/transparent, skipping" }
+                return
+            }
 
             val url = NotificationCoverUpload.uploadCover(bitmap, "track:${trackInfo.hash}")
             Logger.d { "noti cover: upload url=$url" }

@@ -550,6 +550,27 @@ object NotificationCoverUpload {
         Logger.w(TAG, it) { "upload to ${host.url} errored" }
     }.getOrNull()
 
+    /**
+     * True for (nearly) fully transparent or tiny placeholder bitmaps - some
+     * files carry a 1x1 transparent embedded picture. Uploading those makes
+     * Discord render a blank/transparent image instead of its default asset.
+     */
+    fun Bitmap.isMostlyTransparent(): Boolean {
+        if (width < 32 || height < 32) return true
+        if (!hasAlpha()) return false
+        val total = width * height
+        val step = maxOf(1, total / 10_000)
+        var transparent = 0
+        var sampled = 0
+        var i = 0
+        while (i < total) {
+            if ((getPixel(i % width, i / width) ushr 24) < 16) transparent++
+            sampled++
+            i += step
+        }
+        return transparent * 100 / sampled > 90
+    }
+
     private fun flattenAlpha(bitmap: Bitmap): Bitmap {
         if (!bitmap.hasAlpha()) return bitmap
         val out = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)

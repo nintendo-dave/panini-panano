@@ -325,6 +325,10 @@ class SessListener(
             ) ?: NotificationCoverUpload.extractBitmapFromMetadata(metadata)
             Logger.d { "metadata cover check: app=${trackInfo.appId} bitmap=${bitmap != null} playing=${trackInfo.isPlaying}" }
             if (bitmap == null) return
+            if (bitmap.isMostlyTransparent()) {
+                Logger.d { "cover for ${trackInfo.appId} is blank/transparent, skipping upload" }
+                return
+            }
 
             val url = NotificationCoverUpload.uploadCover(bitmap, "track:${trackInfo.hash}")
             Logger.d { "metadata cover: upload url=$url" }
