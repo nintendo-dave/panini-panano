@@ -165,17 +165,7 @@ object NotificationCoverUpload {
         bmp
     }.getOrNull()
 
-    /**
-     * Cache key for a cover: by album when known (one cover per album, shared
-     * across all its tracks and across app restarts), else by track hash.
-     */
-    fun coverCacheKey(artist: String, albumArtist: String?, album: String?, hash: Int): String {
-        val albumT = album?.trim().orEmpty()
-        val artistT = (albumArtist ?: artist).trim()
-        return if (albumT.isNotEmpty()) "album|$artistT|$albumT" else "track|$hash"
-    }
-
-    // persisted across restarts: cacheKey -> public url (catbox etc. are permanent).
+    // persisted across restarts: content-hash -> public url (catbox etc. are permanent).
     // local fallback urls are intentionally NOT persisted (server restarts with the app)
     private val persistentCacheFile: File
         get() = PlatformStuff.cacheDir.resolve("cover-upload-cache.json")
@@ -203,37 +193,24 @@ object NotificationCoverUpload {
 
     /**
      * Uploads [bitmap] and returns the resulting url, or a cached one.
+     * Dedupe happens by CONTENT hash (identical image = one upload, ever),
+     * while [key] (per track) only tracks the best resolution seen for it.
      * Returns null if the upload failed / was throttled.
      */
     suspend fun uploadCover(bitmap: Bitmap, key: String): String? {
         val maxDim = maxOf(bitmap.width, bitmap.height)
 
-        // already uploaded same-or-bigger cover for this album/track (memory)
+        // same-or-bigger cover already known for this track (memory)
         urlCache[key]?.let { (url, dim) ->
             if (maxDim <= dim) return url
         }
 
-        // persisted from a previous app run (public urls only)
-        persistentCache[key]?.let { url ->
-            if (url.startsWith("https://")) {
-                urlCache[key] = url to maxDim
-                Logger.d(TAG) { "cover for $key reused from persistent cache: $url" }
-                return url
-            }
-        }
-
         // serialize uploads: throttle check+set and the cache fill must be atomic,
-        // otherwise two tracks of the same album starting together both upload
+        // otherwise two tracks starting together both upload
         return uploadMutex.withLock {
-            // re-check caches under the lock (another coroutine may have filled them)
+            // re-check under the lock (another coroutine may have filled it)
             urlCache[key]?.let { (url, dim) ->
                 if (maxDim <= dim) return@withLock url
-            }
-            persistentCache[key]?.let { url ->
-                if (url.startsWith("https://")) {
-                    urlCache[key] = url to maxDim
-                    return@withLock url
-                }
             }
 
             val now = System.currentTimeMillis()
@@ -248,12 +225,11 @@ object NotificationCoverUpload {
             }.toByteArray()
 
             // content-hash of the (scaled) jpeg: identical images share one upload,
-            // no matter which album/track they came from
+            // no matter which track/album they came from (memory + persisted)
             val fileKey = MessageDigest.getInstance("MD5").digest(bytes)
                 .joinToString("") { "%02x".format(it) }
             val contentKey = "content:$fileKey"
 
-            // content-level cache: same image already uploaded (this run or a previous one)
             urlCache[contentKey]?.let { (url, _) ->
                 Logger.d(TAG) { "cover content $fileKey already uploaded, reusing: $url" }
                 urlCache[key] = url to maxDim
@@ -285,7 +261,6 @@ object NotificationCoverUpload {
                     urlCache[key] = uploaded to maxDim
                     urlCache[contentKey] = uploaded to maxDim
                     if (uploaded.startsWith("https://")) {
-                        persistentCache[key] = uploaded
                         persistentCache[contentKey] = uploaded
                         savePersistentCache()
                     }
@@ -308,7 +283,6 @@ object NotificationCoverUpload {
                 urlCache[key] = uploaded to maxDim
                 urlCache[contentKey] = uploaded to maxDim
                 if (uploaded.startsWith("https://")) {
-                    persistentCache[key] = uploaded
                     persistentCache[contentKey] = uploaded
                     savePersistentCache()
                 }
