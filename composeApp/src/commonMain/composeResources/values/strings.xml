@@ -383,6 +383,8 @@
     <string name="discord_compact_view_line">Show as "Listening to":</string>
     <string name="available_placeholders" formatted="true" comment="%1 = placeholder strings, e.g. $artist, $title etc.">Available placeholders: %1$s</string>
     <string name="show_paused_for" comment="Show paused media for n minutes, used for discord rich presence">Show paused media for</string>
+    <string name="custom_cover_upload_url" comment="Custom cover-art upload host (zipline-compatible), Android only, used for Discord Rich Presence">Custom cover upload host URL (e.g. https://art.example.com)</string>
+    <string name="custom_cover_upload_token" comment="API token for the custom cover upload host, Android only">Custom upload host token</string>
     <string name="edit_example">e.g. To replace Artist1 with Artist2 while keeping the rest of the metadata unchanged, enable only the artist field, and fill in the original and corrected artist values, leaving the other fields disabled.</string>
     <string name="when_using" formatted="true" comment="%1$s is the web service or media player name">When using %1$s</string>
     <string name="when_not_using" formatted="true" comment="%1$s is the web service or media player name">When not using %1$s</string>

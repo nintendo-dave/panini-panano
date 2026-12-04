@@ -47,6 +47,10 @@ data class MainPrefs(
     // apps for which the cover art is taken from the Android media notification
     // (and uploaded) instead of using remote art urls / art lookup services
     val notificationCoverPackages: Set<String> = emptySet(),
+    // optional custom upload host (zipline-compatible: POST <url>/api/upload,
+    // Authorization header, JSON {"files":[{"url": ...}]}) - tried first
+    val customCoverUploadUrl: String = "",
+    val customCoverUploadToken: String = "",
     val allowedAutomationPackages: Set<String> = emptySet(),
     val seenApps: Map<String, String> = emptyMap(),
     val seenHostnames: Set<String> = emptySet(),
@@ -242,6 +246,8 @@ data class MainPrefs(
         @JsonNames("app_whitelist")
         val allowedPackages: Set<String> = defaultMainPrefs.allowedPackages,
         val notificationCoverPackages: Set<String> = defaultMainPrefs.notificationCoverPackages,
+        val customCoverUploadUrl: String = defaultMainPrefs.customCoverUploadUrl,
+        val customCoverUploadToken: String = defaultMainPrefs.customCoverUploadToken,
         val regexPresetsApps: Map<String, Set<String>> = defaultMainPrefs.regexPresetsApps,
         val altMetadataSource: String? = defaultMainPrefs.altMetadataSource,
         val spotifyCountry: String? = defaultMainPrefs.spotifyCountry,
@@ -335,6 +341,8 @@ data class MainPrefs(
         searchUrlTemplate = prefs.searchUrlTemplate,
         allowedPackages = prefs.allowedPackages,
         notificationCoverPackages = prefs.notificationCoverPackages,
+        customCoverUploadUrl = prefs.customCoverUploadUrl,
+        customCoverUploadToken = prefs.customCoverUploadToken,
         regexPresets = prefs.regexPresets,
         extractFirstArtistPackages = prefs.extractFirstArtistPackages,
         regexPresetsApps = prefs.regexPresetsApps,

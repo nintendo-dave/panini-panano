@@ -15,6 +15,7 @@ import com.arn.scrobble.utils.AndroidStuff
 import com.arn.scrobble.utils.PlatformStuff
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -44,9 +45,9 @@ object NotificationCoverUpload {
     private const val MIN_UPLOAD_INTERVAL_MS = 10_000L
     private const val FAILURE_BACKOFF_MS = 60_000L
 
-    private enum class ApiStyle { CATBOX, ZERO_X0, JSON_FILES, RAW_PUT }
+    private enum class ApiStyle { CATBOX, ZERO_X0, JSON_FILES, RAW_PUT, CUSTOM }
 
-    private data class Host(val url: String, val style: ApiStyle, val timeParam: String?)
+    private data class Host(val url: String, val style: ApiStyle, val timeParam: String?, val authToken: String = "")
 
     // tried in order; hosts serving proper image/* content types first.
     // tmpfiles.org serves application/octet-stream and files expire after 60min,
@@ -176,6 +177,25 @@ object NotificationCoverUpload {
 
             // distinct file name per resolution so hosts don't dedupe/collide
             val fileKey = if (urlCache.containsKey(key)) "$key-$maxDim" else key.toString()
+
+            // user-configured custom host (zipline-compatible) goes first
+            val prefs = PlatformStuff.mainPrefs.data.first()
+            val customUrl = prefs.customCoverUploadUrl.trim().trimEnd('/')
+            if (customUrl.isNotEmpty()) {
+                val customHost = Host(
+                    "$customUrl/api/upload",
+                    ApiStyle.CUSTOM,
+                    null,
+                    prefs.customCoverUploadToken.trim()
+                )
+                val uploaded = tryUpload(customHost, bytes, fileKey)
+                if (uploaded != null && isImageUrl(uploaded)) {
+                    urlCache[key] = uploaded to maxDim
+                    Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via custom host $customUrl: $uploaded" }
+                    return@withContext uploaded
+                }
+                Logger.w(TAG) { "custom cover host $customUrl failed, falling back to public hosts" }
+            }
 
             for (host in UPLOAD_HOSTS) {
                 val uploaded = tryUpload(host, bytes, fileKey) ?: continue
@@ -331,6 +351,9 @@ object NotificationCoverUpload {
             .url(host.url)
             .header("User-Agent", USER_AGENT)
 
+        if (host.authToken.isNotEmpty())
+            requestBuilder.header("Authorization", host.authToken)
+
         when (host.style) {
             ApiStyle.RAW_PUT -> {
                 // bashupload style: raw body PUT, plain text url response
@@ -352,8 +375,8 @@ object NotificationCoverUpload {
                         bodyBuilder.addFormDataPart("file", fileName, fileBody)
                     }
 
-                    ApiStyle.JSON_FILES -> {
-                        // uguu/tmpfiles style: files[]/file field, JSON response
+                    ApiStyle.JSON_FILES, ApiStyle.CUSTOM -> {
+                        // uguu/tmpfiles/zipline style: files[]/file field, JSON response
                         bodyBuilder.addFormDataPart("files[]", fileName, fileBody)
                         bodyBuilder.addFormDataPart("file", fileName, fileBody)
                     }

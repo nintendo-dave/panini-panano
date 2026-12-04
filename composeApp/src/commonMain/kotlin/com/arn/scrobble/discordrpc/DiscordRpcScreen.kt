@@ -99,6 +99,12 @@ fun DiscordRpcScreen(
     }
     val altMetadataSource by
     PlatformStuff.mainPrefs.data.collectAsStateWithInitialValue { it.altMetadataSourceP }
+    val customUploadUrl by
+    PlatformStuff.mainPrefs.data.collectAsStateWithInitialValue { it.customCoverUploadUrl }
+    val customUploadToken by
+    PlatformStuff.mainPrefs.data.collectAsStateWithInitialValue { it.customCoverUploadToken }
+    val customUploadUrlField = rememberTextFieldState(customUploadUrl)
+    val customUploadTokenField = rememberTextFieldState(customUploadToken)
 
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val outputTransformation = remember {
@@ -121,6 +127,8 @@ fun DiscordRpcScreen(
             Stuff.appScope.launch {
                 PlatformStuff.mainPrefs.updateData {
                     it.copy(
+                        customCoverUploadUrl = customUploadUrlField.text.trim().toString(),
+                        customCoverUploadToken = customUploadTokenField.text.trim().toString(),
                         discordRpc = it.discordRpc.copy(
                             line1Format = line1Format.text.trim().toString()
                                 .ifEmpty { defaultSettings.line1Format },
@@ -434,5 +442,24 @@ fun DiscordRpcScreen(
                 )
             },
         )
+
+        if (!PlatformStuff.isDesktop) {
+            PanoOutlinedTextField(
+                customUploadUrlField,
+                label = { Text(stringResource(Res.string.custom_cover_upload_url)) },
+                enabled = enabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            )
+            PanoOutlinedTextField(
+                customUploadTokenField,
+                label = { Text(stringResource(Res.string.custom_cover_upload_token)) },
+                enabled = enabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            )
+        }
     }
 }
