@@ -58,7 +58,7 @@ object NotificationCoverUpload {
     private const val MIN_UPLOAD_INTERVAL_MS = 10_000L
     private const val FAILURE_BACKOFF_MS = 60_000L
 
-    private enum class ApiStyle { CATBOX, ZERO_X0, JSON_FILES, RAW_PUT, CUSTOM, IMGUR }
+    private enum class ApiStyle { CATBOX, ZERO_X0, JSON_FILES, RAW_PUT, CUSTOM, IMGUR, GITHUB }
 
     private data class Host(val url: String, val style: ApiStyle, val timeParam: String?, val authToken: String = "")
 
@@ -305,9 +305,24 @@ object NotificationCoverUpload {
             if (customUrl.isNotEmpty()) {
                 // imgur has its own api shape: POST /3/image, Client-ID header, data.link response
                 val isImgur = customUrl.contains("imgur")
+                // github: custom url is the repo page (https://github.com/<owner>/<repo>),
+                // upload via the Contents API (PUT .../contents/<file>, Bearer PAT)
+                val isGithub = customUrl.contains("github.com")
+                val githubApiBase = if (isGithub) {
+                    val path = customUrl.substringAfter("github.com/").trimEnd('/').removeSuffix(".git")
+                    "https://api.github.com/repos/$path/contents/"
+                } else null
                 val customHost = Host(
-                    if (isImgur) "https://api.imgur.com/3/image" else "$customUrl/api/upload",
-                    if (isImgur) ApiStyle.IMGUR else ApiStyle.CUSTOM,
+                    when {
+                        isImgur -> "https://api.imgur.com/3/image"
+                        isGithub -> githubApiBase!!
+                        else -> "$customUrl/api/upload"
+                    },
+                    when {
+                        isImgur -> ApiStyle.IMGUR
+                        isGithub -> ApiStyle.GITHUB
+                        else -> ApiStyle.CUSTOM
+                    },
                     null,
                     prefs.customCoverUploadToken.trim()
                 )
@@ -453,7 +468,7 @@ object NotificationCoverUpload {
 
     private val KNOWN_IMAGE_HOSTS = listOf(
         "files.catbox.moe", "litter.catbox.moe", "uguu.se", "i.uguu.se",
-        "0x0.at", "x0.at", "bashupload.com", "i.imgur.com",
+        "0x0.at", "x0.at", "bashupload.com", "i.imgur.com", "raw.githubusercontent.com",
     )
 
     private fun isKnownImageHost(url: String): Boolean =
@@ -487,10 +502,14 @@ object NotificationCoverUpload {
             .header("User-Agent", USER_AGENT)
 
         if (host.authToken.isNotEmpty()) {
-            // imgur expects "Client-ID <id>", zipline-style hosts a raw token
+            // imgur expects "Client-ID <id>", github a Bearer PAT, zipline a raw token
             requestBuilder.header(
                 "Authorization",
-                if (host.style == ApiStyle.IMGUR) "Client-ID ${host.authToken}" else host.authToken
+                when (host.style) {
+                    ApiStyle.IMGUR -> "Client-ID ${host.authToken}"
+                    ApiStyle.GITHUB -> "Bearer ${host.authToken}"
+                    else -> host.authToken
+                }
             )
         }
 
@@ -498,6 +517,20 @@ object NotificationCoverUpload {
             ApiStyle.RAW_PUT -> {
                 // bashupload style: raw body PUT, plain text url response
                 requestBuilder.put(fileBody)
+            }
+
+            ApiStyle.GITHUB -> {
+                // github contents api: PUT /repos/<owner>/<repo>/contents/<file>,
+                // JSON body with base64 content, response {"content":{"download_url": ...}}
+                val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                val json = buildJsonObject {
+                    put("message", "cover $fileName")
+                    put("content", base64)
+                }.toString()
+                requestBuilder
+                    .url(host.url + fileName)
+                    .header("Accept", "application/vnd.github+json")
+                    .put(json.toRequestBody("application/json".toMediaType()))
             }
 
             else -> {
@@ -526,7 +559,7 @@ object NotificationCoverUpload {
                         bodyBuilder.addFormDataPart("image", fileName, fileBody)
                     }
 
-                    ApiStyle.RAW_PUT -> {}
+                    ApiStyle.RAW_PUT, ApiStyle.GITHUB -> {}
                 }
 
                 requestBuilder.post(bodyBuilder.build())
@@ -549,6 +582,9 @@ object NotificationCoverUpload {
 
             ApiStyle.IMGUR ->
                 Regex("\"link\"\\s*:\\s*\"(https://[^\"]+)\"").find(text)?.groupValues?.get(1)
+
+            ApiStyle.GITHUB ->
+                Regex("\"download_url\"\\s*:\\s*\"(https://[^\"]+)\"").find(text)?.groupValues?.get(1)
         }
     }.onFailure {
         Logger.w(TAG, it) { "upload to ${host.url} errored" }
