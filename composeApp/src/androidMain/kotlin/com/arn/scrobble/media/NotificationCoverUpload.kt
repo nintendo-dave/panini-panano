@@ -53,10 +53,12 @@ object NotificationCoverUpload {
     // tmpfiles.org serves application/octet-stream and files expire after 60min,
     // so it is only a last resort (Discord's media proxy and Coil reject octet-stream)
     private val UPLOAD_HOSTS = listOf(
-        Host("https://litterbox.catbox.moe/resources/internals/api.php", ApiStyle.CATBOX, "72h"),
+        // catbox first: permanent, reliable, serves image/jpeg.
         // note: catbox's anonymous upload endpoint is /user/api.php
         // (resources/internals/api.php 404s), files land on files.catbox.moe
         Host("https://catbox.moe/user/api.php", ApiStyle.CATBOX, null),
+        // litterbox (72h temp) as privacy-friendlier alternative when up
+        Host("https://litterbox.catbox.moe/resources/internals/api.php", ApiStyle.CATBOX, "72h"),
         Host("https://0x0.at/", ApiStyle.ZERO_X0, null),
         Host("https://uguu.se/api.php", ApiStyle.JSON_FILES, null),
         Host("https://bashupload.com/", ApiStyle.RAW_PUT, null),
