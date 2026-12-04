@@ -446,7 +446,7 @@ fun DiscordRpcScreen(
         if (!PlatformStuff.isDesktop) {
             PanoOutlinedTextField(
                 customUploadUrlField,
-                label = { Text(stringResource(Res.string.custom_cover_upload_url)) },
+                label = { Text("Eigener Cover-Upload-Host (z. B. https://art.example.com oder https://api.imgur.com)") },
                 enabled = enabled,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -454,7 +454,7 @@ fun DiscordRpcScreen(
             )
             PanoOutlinedTextField(
                 customUploadTokenField,
-                label = { Text(stringResource(Res.string.custom_cover_upload_token)) },
+                label = { Text("Token / Client-ID für den Upload-Host") },
                 enabled = enabled,
                 modifier = Modifier
                     .fillMaxWidth()
