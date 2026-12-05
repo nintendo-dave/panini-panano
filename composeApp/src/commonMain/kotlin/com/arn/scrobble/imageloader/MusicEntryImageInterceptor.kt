@@ -8,6 +8,7 @@ import com.arn.scrobble.api.AccountType
 import com.arn.scrobble.api.Requesters
 import com.arn.scrobble.api.lastfm.Album
 import com.arn.scrobble.api.lastfm.Artist
+import com.arn.scrobble.api.lastfm.IHasImage
 import com.arn.scrobble.api.lastfm.Track
 import com.arn.scrobble.db.CustomMetadataMapping
 import com.arn.scrobble.db.PanoDb
