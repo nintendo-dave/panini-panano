@@ -5,6 +5,7 @@ import android.app.Notification
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.Canvas
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
@@ -104,11 +105,19 @@ object NotificationCoverUpload {
 
     /** Extracts the cover bitmap from a (media) notification, if present. */
     fun extractBitmap(notification: Notification): Bitmap? {
+        // modern API first: large icon (may be Icon or Bitmap)
+        notification.getLargeIcon()?.let { icon ->
+            when (val d = icon.loadDrawable(AndroidStuff.applicationContext)) {
+                is BitmapDrawable -> d.bitmap?.takeIf { it.width > 0 && it.height > 0 }?.let { return it }
+                else -> iconToBitmap(icon)?.let { return it }
+            }
+        }
         val extras = notification.extras ?: return null
         return extractBitmapFromExtras(extras)
     }
 
     private fun extractBitmapFromExtras(extras: Bundle): Bitmap? {
+        @Suppress("DEPRECATION")
         for (key in listOf(Notification.EXTRA_LARGE_ICON, Notification.EXTRA_PICTURE)) {
             // on Android 13+ the large icon may be an Icon instead of a Bitmap
             val value = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
@@ -284,7 +293,7 @@ object NotificationCoverUpload {
             val contentKey = "content:$fileKey"
 
             urlCache[contentKey]?.let { (url, _) ->
-                Logger.d(TAG) { "cover content $fileKey already uploaded, reusing: $url" }
+                Logger.d(tag = TAG) { "cover content $fileKey already uploaded, reusing: $url" }
                 urlCache[key] = url to maxDim
                 return@withLock url
             }
@@ -292,7 +301,7 @@ object NotificationCoverUpload {
                 if (url.startsWith("https://")) {
                     urlCache[contentKey] = url to maxDim
                     urlCache[key] = url to maxDim
-                    Logger.d(TAG) { "cover content $fileKey reused from persistent cache: $url" }
+                    Logger.d(tag = TAG) { "cover content $fileKey reused from persistent cache: $url" }
                     return@withLock url
                 }
             }
@@ -344,10 +353,10 @@ object NotificationCoverUpload {
                         persistentCache[contentKey] = uploaded
                         savePersistentCache()
                     }
-                    Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via custom host $customUrl: $uploaded" }
+                    Logger.d(tag = TAG) { "uploaded cover for $key (${maxDim}px) via custom host $customUrl: $uploaded" }
                     return@withContext uploaded
                 }
-                Logger.w(TAG) { "custom cover host $customUrl failed, falling back to public hosts" }
+                Logger.w(tag = TAG) { "custom cover host $customUrl failed, falling back to public hosts" }
             }
 
             for (host in UPLOAD_HOSTS) {
@@ -357,7 +366,7 @@ object NotificationCoverUpload {
                 // Cloudflare answer okhttp probes with challenge pages, not images);
                 // unknown hosts must verify image/*.
                 if (!isKnownImageHost(uploaded) && !isImageUrl(uploaded)) {
-                    Logger.w(TAG) { "${host.url} returned non-image content for $uploaded, skipping" }
+                    Logger.w(tag = TAG) { "${host.url} returned non-image content for $uploaded, skipping" }
                     continue
                 }
                 warmUrl(uploaded)
@@ -367,7 +376,7 @@ object NotificationCoverUpload {
                     persistentCache[contentKey] = uploaded
                     savePersistentCache()
                 }
-                Logger.d(TAG) { "uploaded cover for $key (${maxDim}px) via ${host.url}: $uploaded" }
+                Logger.d(tag = TAG) { "uploaded cover for $key (${maxDim}px) via ${host.url}: $uploaded" }
                 return@withContext uploaded
             }
 
@@ -378,12 +387,12 @@ object NotificationCoverUpload {
             if (local != null) {
                 urlCache[key] = local to maxDim
                 urlCache[contentKey] = local to maxDim
-                Logger.d(TAG) { "serving cover for $key (${maxDim}px) locally: $local" }
+                Logger.d(tag = TAG) { "serving cover for $key (${maxDim}px) locally: $local" }
                 return@withContext local
             }
 
             lastFailureMs = System.currentTimeMillis()
-            Logger.w(TAG) { "all upload hosts failed for cover $key (${maxDim}px)" }
+            Logger.w(tag = TAG) { "all upload hosts failed for cover $key (${maxDim}px)" }
             null
             }
         }
@@ -437,7 +446,7 @@ object NotificationCoverUpload {
                         localServer = it
                     }
                 } catch (e2: Exception) {
-                    Logger.w(TAG, e2) { "local cover server failed to start" }
+                    Logger.w(throwable = e2, tag = TAG) { "local cover server failed to start" }
                     null
                 }
             }
@@ -461,7 +470,7 @@ object NotificationCoverUpload {
             }
             "http://${server.hostname}:${server.listeningPort}/cover/$safeKey.jpg"
         } catch (e: Exception) {
-            Logger.w(TAG, e) { "failed to save local cover" }
+            Logger.w(throwable = e, tag = TAG) { "failed to save local cover" }
             null
         }
     }
@@ -504,7 +513,7 @@ object NotificationCoverUpload {
             if (isImageUrl(url)) return
             Thread.sleep(250)
         }
-        Logger.w(TAG) { "url $url did not verify as image within 3s" }
+        Logger.w(tag = TAG) { "url $url did not verify as image within 3s" }
     }
 
     private fun isImageUrl(url: String): Boolean = runCatching {
@@ -600,9 +609,9 @@ object NotificationCoverUpload {
         }
 
         val response = client.newCall(requestBuilder.build()).execute()
-        val text = response.body?.string().orEmpty().trim()
+        val text = response.body.string().orEmpty().trim()
         if (!response.isSuccessful) {
-            Logger.w(TAG) { "upload to ${host.url} failed: ${response.code} ${text.take(120)}" }
+            Logger.w(tag = TAG) { "upload to ${host.url} failed: ${response.code} ${text.take(120)}" }
             return null
         }
 
@@ -620,7 +629,7 @@ object NotificationCoverUpload {
                 Regex("\"download_url\"\\s*:\\s*\"(https://[^\"]+)\"").find(text)?.groupValues?.get(1)
         }
     }.onFailure {
-        Logger.w(TAG, it) { "upload to ${host.url} errored" }
+        Logger.w(throwable = it, tag = TAG) { "upload to ${host.url} errored" }
     }.getOrNull()
 
     private fun flattenAlpha(bitmap: Bitmap): Bitmap {
