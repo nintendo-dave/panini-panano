@@ -39,3 +39,4 @@ Gemfile.lock
 .jekyll-cache
 _site/
 androidApp/build.gradle.kts
+androidApp/build.gradle.kts
