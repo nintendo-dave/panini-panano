@@ -25,6 +25,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -246,7 +247,7 @@ object NotificationCoverUpload {
      * while [key] (per track) only tracks the best resolution seen for it.
      * Returns null if the upload failed / was throttled.
      */
-    suspend fun uploadCover(bitmap: Bitmap, key: String): String? {
+    suspend fun uploadCover(bitmap: Bitmap, key: String, isRetry: Boolean = false): String? {
         val maxDim = maxOf(bitmap.width, bitmap.height)
 
         // same-or-bigger cover already known for this track (memory)
@@ -256,7 +257,8 @@ object NotificationCoverUpload {
 
         // serialize uploads: throttle check+set and the cache fill must be atomic,
         // otherwise two tracks starting together both upload
-        return uploadMutex.withLock {
+        var throttledForMs = 0L
+        val result = uploadMutex.withLock {
             // re-check under the lock (another coroutine may have filled it)
             urlCache[key]?.let { (url, dim) ->
                 if (maxDim <= dim) return@withLock url
@@ -297,8 +299,12 @@ object NotificationCoverUpload {
 
             // throttle only real uploads
             val now = System.currentTimeMillis()
-            if (now - lastFailureMs < FAILURE_BACKOFF_MS) return@withLock null
-            if (now - lastUploadMs < MIN_UPLOAD_INTERVAL_MS) return@withLock null
+            throttledForMs = maxOf(
+                FAILURE_BACKOFF_MS - (now - lastFailureMs),
+                MIN_UPLOAD_INTERVAL_MS - (now - lastUploadMs),
+                0L
+            )
+            if (throttledForMs > 0) return@withLock null
             lastUploadMs = now
 
             withContext(Dispatchers.IO) {
@@ -381,6 +387,15 @@ object NotificationCoverUpload {
             null
             }
         }
+
+        // was throttled: wait out the remaining time once, then retry, so a
+        // track never ends up without its cover just because another upload
+        // happened moments ago
+        if (result == null && throttledForMs > 0 && !isRetry) {
+            delay(throttledForMs)
+            return uploadCover(bitmap, key, isRetry = true)
+        }
+        return result
     }
 
     // ---------------------------------------------------------------- local fallback server
