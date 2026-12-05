@@ -262,12 +262,8 @@ object NotificationCoverUpload {
                 if (maxDim <= dim) return@withLock url
             }
 
-            val now = System.currentTimeMillis()
-            if (now - lastFailureMs < FAILURE_BACKOFF_MS) return@withLock null
-            if (now - lastUploadMs < MIN_UPLOAD_INTERVAL_MS) return@withLock null
-            lastUploadMs = now
-
-            withContext(Dispatchers.IO) {
+            // compute content hash first: cache hits must NEVER be blocked by the
+            // upload throttle/backoff below
             val scaled = scaleDown(bitmap)
             // keep alpha as PNG (Discord renders PNG transparency fine on the card);
             // only flatten to JPEG when there is no alpha channel.
@@ -275,11 +271,11 @@ object NotificationCoverUpload {
             val usePng = scaled.hasAlpha()
             val format = if (usePng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
             val bytes = ByteArrayOutputStream().also {
-                if (!scaled.compress(format, 90, it)) return@withContext null
+                if (!scaled.compress(format, 90, it)) return@withLock null
             }.toByteArray()
             val fileExt = if (usePng) "png" else "jpg"
 
-            // content-hash of the (scaled) jpeg: identical images share one upload,
+            // content-hash of the (scaled) image: identical images share one upload,
             // no matter which track/album they came from (memory + persisted)
             val fileKey = MessageDigest.getInstance("MD5").digest(bytes)
                 .joinToString("") { "%02x".format(it) }
@@ -288,17 +284,24 @@ object NotificationCoverUpload {
             urlCache[contentKey]?.let { (url, _) ->
                 Logger.d(TAG) { "cover content $fileKey already uploaded, reusing: $url" }
                 urlCache[key] = url to maxDim
-                return@withContext url
+                return@withLock url
             }
             persistentCache[contentKey]?.let { url ->
                 if (url.startsWith("https://")) {
                     urlCache[contentKey] = url to maxDim
                     urlCache[key] = url to maxDim
                     Logger.d(TAG) { "cover content $fileKey reused from persistent cache: $url" }
-                    return@withContext url
+                    return@withLock url
                 }
             }
 
+            // throttle only real uploads
+            val now = System.currentTimeMillis()
+            if (now - lastFailureMs < FAILURE_BACKOFF_MS) return@withLock null
+            if (now - lastUploadMs < MIN_UPLOAD_INTERVAL_MS) return@withLock null
+            lastUploadMs = now
+
+            withContext(Dispatchers.IO) {
             // user-configured custom host (zipline-compatible) goes first
             val prefs = PlatformStuff.mainPrefs.data.first()
             val customUrl = prefs.customCoverUploadUrl.trim().trimEnd('/')
