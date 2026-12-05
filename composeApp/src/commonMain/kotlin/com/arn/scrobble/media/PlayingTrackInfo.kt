@@ -250,10 +250,16 @@ class PlayingTrackInfo(
         timestamp = playStartTime,
         duration = durationMillis.takeIf { it > 0 },
         appId = appId,
-        extraTags = if (useOriginals && FULL_ARTIST_CREDIT_TAG in extraTags)
-            extraTags - FULL_ARTIST_CREDIT_TAG
-        else
-            extraTags,
+        extraTags = buildMap {
+            putAll(
+                if (useOriginals && FULL_ARTIST_CREDIT_TAG in extraTags)
+                    extraTags - FULL_ARTIST_CREDIT_TAG
+                else
+                    extraTags
+            )
+            // persist the uploaded cover url with the scrobble (used by the Scrobbles view)
+            artUrlState.url?.let { put("cover_url", it) }
+        },
     )
 
     fun toTrackPlayingEvent() = PlayingTrackNotifyEvent.TrackPlaying(

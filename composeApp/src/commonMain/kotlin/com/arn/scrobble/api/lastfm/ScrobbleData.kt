@@ -33,6 +33,9 @@ data class ScrobbleData(
         album = album?.ifEmpty { null }
             ?.let { Album(album, Artist(albumArtist.orEmpty().ifEmpty { artist })) },
         duration = duration,
+        // cover uploaded by the notification/metadata cover feature, so the
+        // Scrobbles view shows it even when Last.fm has no album art
+        _images = extraTags["cover_url"]?.let { ImagesUrls(it, it) },
     )
 
     fun trimmed() = copy(

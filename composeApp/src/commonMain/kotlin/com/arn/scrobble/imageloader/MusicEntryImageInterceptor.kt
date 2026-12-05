@@ -158,6 +158,15 @@ class MusicEntryImageInterceptor : Interceptor {
 
                 is Album,
                 is Track -> {
+                    // own image first (e.g. cover uploaded by the notification
+                    // cover feature and stored in the scrobble's extraTags)
+                    val ownImage = (entry as? IHasImage)?.image
+                    if (ownImage?.medium != null &&
+                        ownImage.medium.isNotEmpty() &&
+                        !ownImage.medium.contains(StarMapper.STAR_PATTERN)
+                    ) {
+                        FetchedImageUrls(ownImage.medium, ownImage.large)
+                    } else {
                     val album = when (entry) {
                         is Album -> entry
                         is Track -> entry.album
@@ -283,6 +292,7 @@ class MusicEntryImageInterceptor : Interceptor {
                         }
                     }
                     fetchedAlbumImageUrls
+                    }
                 }
             }
         }
