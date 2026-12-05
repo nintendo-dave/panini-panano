@@ -367,6 +367,7 @@ object DiscordRpc {
                     .orEmpty().ifEmpty { trackPlaying.scrobbleData.artist }
 
                 DiscordRpcPlaceholder.album.name -> trackPlaying.scrobbleData.album.orEmpty()
+                    .ifEmpty { trackPlaying.scrobbleData.extraTags["playlist"].orEmpty() } // fallback when no album (e.g. YT Music playlist)
                 DiscordRpcPlaceholder.mediaPlayer.name -> {
                     trackPlaying.scrobbleData.appId?.let {
                         AppItem(it, appName).friendlyLabel

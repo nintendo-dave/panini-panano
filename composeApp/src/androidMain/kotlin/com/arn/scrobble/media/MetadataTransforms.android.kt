@@ -45,6 +45,23 @@ actual fun transformMediaMetadata(
             }
         }
 
+    // playlist/source hint for apps that don't set an album (e.g. YouTube Music
+    // playing from a playlist): subtitle is often "Artist • Playlist/Channel",
+    // custom keys may carry the playlist name directly
+    if (album.isEmpty()) {
+        val subtitle = metadata.description?.subtitle?.trim().orEmpty()
+        val hint = subtitle.split("•").map { it.trim() }
+            .lastOrNull { it.isNotEmpty() && it != artist && it != title }
+            ?: metadata.keySet()
+                .firstOrNull { it.contains("playlist", ignoreCase = true) || it.contains("queue", ignoreCase = true) }
+                ?.let { metadata.getString(it)?.trim() }
+                ?.takeIf { !it.isNullOrEmpty() }
+        if (!hint.isNullOrEmpty()) {
+            extraTags["playlist"] = hint
+            Logger.d { "playlist hint for ${trackInfo.appId}: $hint" }
+        }
+    }
+
 //    metadata.getLong(Stuff.METADATA_KEY_YOUTUBE_WIDTH).takeIf { it != 0L }
 //        ?.let { extrasMap[Stuff.METADATA_KEY_YOUTUBE_WIDTH] = it.toString() }
 //
