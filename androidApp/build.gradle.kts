@@ -151,13 +151,12 @@ android {
     }
 
     buildTypes {
-        getByName("debug") {
-            signingConfig = signingConfigs.findByName("releaseGithub")
-//            signingConfig = signingConfigs.findByName("release")
-        }
 
         getByName("release") {
             signingConfig = signingConfigs.findByName("release")
+        }
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
         }
 
         getByName("releaseGithub") {
