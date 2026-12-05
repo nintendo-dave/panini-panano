@@ -54,13 +54,18 @@ actual fun transformMediaMetadata(
         if (BuildKonfig.DEBUG) {
             Logger.d {
                 "metadata keys for ${trackInfo.appId}: " + metadata.keySet().joinToString { k ->
-                    "$k=${metadata.getString(k) ?: metadata.getLong(k)}"
+                    "$k=${runCatching { metadata.getText(k)?.toString() ?: metadata.getLong(k).toString() }.getOrNull()}"
                 } + " | subtitle=${metadata.description?.subtitle}"
             }
         }
+        // YouTube Music packs the source into the title: "Artist - Track | Playlist/Album"
+        val rawTitle = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
+        val titleHint = rawTitle.substringAfterLast('|', "").trim()
+            .takeIf { it.isNotEmpty() && it != artist && it != title }
         val subtitle = metadata.description?.subtitle?.toString()?.trim().orEmpty()
-        val hint = subtitle.split("•").map { it.trim() }
-            .lastOrNull { it.isNotEmpty() && it != artist && it != title }
+        val hint = titleHint
+            ?: subtitle.split("•").map { it.trim() }
+                .lastOrNull { it.isNotEmpty() && it != artist && it != title }
             ?: metadata.keySet()
                 .firstOrNull { it.contains("playlist", ignoreCase = true) || it.contains("queue", ignoreCase = true) }
                 ?.let { metadata.getString(it)?.trim() }
