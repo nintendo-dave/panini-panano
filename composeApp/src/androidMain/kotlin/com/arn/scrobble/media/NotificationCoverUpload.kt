@@ -328,6 +328,7 @@ object NotificationCoverUpload {
                 )
                 val uploaded = tryUpload(customHost, bytes, "cover_$fileKey.$fileExt", "image/$fileExt")
                 if (uploaded != null && (isKnownImageHost(uploaded) || isImageUrl(uploaded))) {
+                    warmUrl(uploaded) // CDN propagation: only hand out urls that already answer 200 image/*
                     urlCache[key] = uploaded to maxDim
                     urlCache[contentKey] = uploaded to maxDim
                     if (uploaded.startsWith("https://")) {
@@ -350,6 +351,7 @@ object NotificationCoverUpload {
                     Logger.w(TAG) { "${host.url} returned non-image content for $uploaded, skipping" }
                     continue
                 }
+                warmUrl(uploaded)
                 urlCache[key] = uploaded to maxDim
                 urlCache[contentKey] = uploaded to maxDim
                 if (uploaded.startsWith("https://")) {
@@ -473,6 +475,19 @@ object NotificationCoverUpload {
 
     private fun isKnownImageHost(url: String): Boolean =
         KNOWN_IMAGE_HOSTS.any { url.contains(it) }
+
+    /**
+     * Waits until [url] answers with a real image (CDN edge propagation after
+     * upload, e.g. raw.githubusercontent.com). Discord caches failed image
+     * fetches, so handing out a not-yet-propagated url renders blank there.
+     */
+    private fun warmUrl(url: String) {
+        repeat(12) {
+            if (isImageUrl(url)) return
+            Thread.sleep(250)
+        }
+        Logger.w(TAG) { "url $url did not verify as image within 3s" }
+    }
 
     private fun isImageUrl(url: String): Boolean = runCatching {
         // plain GET like a browser - a Range request can make CDNs (Cloudflare)
