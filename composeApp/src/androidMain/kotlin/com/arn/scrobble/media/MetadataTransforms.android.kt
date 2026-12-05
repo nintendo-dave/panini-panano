@@ -4,6 +4,7 @@ import android.media.MediaMetadata
 import android.media.Rating
 import androidx.core.net.toUri
 import co.touchlab.kermit.Logger
+import com.arn.scrobble.BuildKonfig
 import com.arn.scrobble.api.listenbrainz.ListenBrainzMbidResolver
 import com.arn.scrobble.utils.MetadataUtils
 import com.arn.scrobble.utils.Stuff
@@ -50,6 +51,13 @@ actual fun transformMediaMetadata(
     // playing from a playlist): subtitle is often "Artist • Playlist/Channel",
     // custom keys may carry the playlist name directly
     if (album.isEmpty()) {
+        if (BuildKonfig.DEBUG) {
+            Logger.d {
+                "metadata keys for ${trackInfo.appId}: " + metadata.keySet().joinToString { k ->
+                    "$k=${metadata.getString(k) ?: metadata.getLong(k)}"
+                } + " | subtitle=${metadata.description?.subtitle}"
+            }
+        }
         val subtitle = metadata.description?.subtitle?.toString()?.trim().orEmpty()
         val hint = subtitle.split("•").map { it.trim() }
             .lastOrNull { it.isNotEmpty() && it != artist && it != title }
