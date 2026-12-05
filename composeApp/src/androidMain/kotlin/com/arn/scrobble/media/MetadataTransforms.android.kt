@@ -50,7 +50,7 @@ actual fun transformMediaMetadata(
     // playing from a playlist): subtitle is often "Artist • Playlist/Channel",
     // custom keys may carry the playlist name directly
     if (album.isEmpty()) {
-        val subtitle = metadata.description?.subtitle?.trim().orEmpty()
+        val subtitle = metadata.description?.subtitle?.toString()?.trim().orEmpty()
         val hint = subtitle.split("•").map { it.trim() }
             .lastOrNull { it.isNotEmpty() && it != artist && it != title }
             ?: metadata.keySet()
