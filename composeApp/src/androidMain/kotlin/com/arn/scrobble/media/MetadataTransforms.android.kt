@@ -3,6 +3,7 @@ package com.arn.scrobble.media
 import android.media.MediaMetadata
 import android.media.Rating
 import androidx.core.net.toUri
+import co.touchlab.kermit.Logger
 import com.arn.scrobble.api.listenbrainz.ListenBrainzMbidResolver
 import com.arn.scrobble.utils.MetadataUtils
 import com.arn.scrobble.utils.Stuff
