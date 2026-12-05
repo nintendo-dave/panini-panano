@@ -15,6 +15,7 @@ import com.arn.scrobble.ui.accountTypeStringRes
 import com.arn.scrobble.utils.PanoNotifications
 import com.arn.scrobble.utils.PlatformStuff
 import com.arn.scrobble.utils.Stuff
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -305,10 +306,16 @@ object DiscordRpc {
         val durationMillis = trackPlaying.scrobbleData.duration
         val artUrl = trackPlaying.artUrlState.takeIf { settings.albumArt }?.url.orEmpty()
         val statusLine = settings.statusLine
-        val detailsUrl = if (settings.detailsUrl)
-            "https://www.last.fm/music/${trackPlaying.scrobbleData.artist.encodeURLPathPart()}/_/${trackPlaying.scrobbleData.track.encodeURLPathPart()}"
-        else
-            ""
+        val playlistHint = trackPlaying.scrobbleData.extraTags["playlist"].orEmpty()
+        val detailsUrl = when {
+            !settings.detailsUrl -> ""
+            // no album (e.g. YouTube Music playlist): the session metadata has no
+            // playlist id/url, so link a YT Music search for the playlist name
+            trackPlaying.scrobbleData.album.isNullOrEmpty() && playlistHint.isNotEmpty() ->
+                "https://music.youtube.com/search?q=${playlistHint.encodeURLParameter()}"
+            else ->
+                "https://www.last.fm/music/${trackPlaying.scrobbleData.artist.encodeURLPathPart()}/_/${trackPlaying.scrobbleData.track.encodeURLPathPart()}"
+        }
 
         return DiscordActivity.Activity(
             discordClientId = Stuff.DISCORD_CLIENT_ID,
