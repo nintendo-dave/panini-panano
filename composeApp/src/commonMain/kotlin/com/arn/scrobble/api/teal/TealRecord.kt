@@ -27,22 +27,32 @@ internal fun JsonObject.hasValidTealOptionalTrackFields(): Boolean {
             } == true)
 }
 
+private const val TEAL_MAX_FIELD_BYTES = 256
+
+/** Truncates to at most [maxBytes] UTF-8 bytes, appending "…" (3 bytes) when cut. */
+internal fun String.truncateTeal(maxBytes: Int = TEAL_MAX_FIELD_BYTES): String {
+    if (toByteArray(Charsets.UTF_8).size <= maxBytes) return this
+    var end = length
+    while (end > 0 && take(end).toByteArray(Charsets.UTF_8).size + 3 > maxBytes) end--
+    return take(end).trimEnd() + "…"
+}
+
 internal fun ScrobbleData.validateTealFields() {
-    if (track.isBlank() || track.toByteArray(Charsets.UTF_8).size > 256)
-        throw TealInvalidListenException("The track name is empty or too long for teal.fm.")
-    if (artist.toByteArray(Charsets.UTF_8).size > 256 || (album?.toByteArray(Charsets.UTF_8)?.size
-            ?: 0) > 256
-    )
-        throw TealInvalidListenException("The artist or album name is too long for teal.fm.")
+    if (track.isBlank())
+        throw TealInvalidListenException("The track name is empty for teal.fm.")
+    // overlong fields are truncated with "…" in toTealRecord instead of failing
 }
 
 internal fun ScrobbleData.toTealRecord(agent: String): JsonObject = buildJsonObject {
     validateTealFields()
+    val trackT = track.truncateTeal()
+    val artistT = artist.truncateTeal()
+    val albumT = album?.takeIf { it.isNotBlank() }?.truncateTeal()
     put("\$type", TEAL_PLAY)
-    put("trackName", track)
+    put("trackName", trackT)
     putJsonArray("artists") {
-        if (artist.isNotBlank()) add(buildJsonObject {
-            put("artistName", artist)
+        if (artistT.isNotBlank()) add(buildJsonObject {
+            put("artistName", artistT)
             mbidUri(extraTags[ListenBrainzMbidResolver.MUSICBRAINZ_ARTISTID])?.let {
                 put(
                     "artistMbId",
@@ -51,7 +61,7 @@ internal fun ScrobbleData.toTealRecord(agent: String): JsonObject = buildJsonObj
             }
         })
     }
-    album?.takeIf { it.isNotBlank() }?.let { put("releaseName", it) }
+    albumT?.let { put("releaseName", it) }
     mbidUri(extraTags[ListenBrainzMbidResolver.MUSICBRAINZ_TRACKID])?.let {
         put(
             "recordingMbId",
