@@ -9,6 +9,9 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import coil3.BitmapImage
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.provider.Settings
@@ -259,6 +262,21 @@ actual object PanoNotifications {
             nb.addAction(blockAction)
             nb.addAction(loveAction)
             style.setShowActionsInCompactView(0, 1)
+        }
+
+        // show the uploaded cover (e.g. github repo) as the notification thumbnail
+        val coverUrl = event.artUrlState.url?.takeIf { it.startsWith("https://") }
+        if (coverUrl != null) {
+            runCatching {
+                val res = SingletonImageLoader.get(context).execute(
+                    ImageRequest.Builder(context)
+                        .data(coverUrl)
+                        .allowHardware(false)
+                        .build()
+                )
+                val bmp = (res.image as? BitmapImage)?.bitmap
+                if (bmp != null) nb.setLargeIcon(bmp)
+            }
         }
 
         try {
