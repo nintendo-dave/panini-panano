@@ -370,7 +370,7 @@ actual fun OnboardingScreen(
                             Spacer(Modifier.height(8.dp))
                             OutlinedButton(onClick = {
                                 // local-only mode: no music-service account needed
-                                scope.launch {
+                                Stuff.appScope.launch {
                                     PlatformStuff.mainPrefs.updateData { it.copy(localOnlyMode = true) }
                                 }
                                 markAsDone(OnboardingStepType.LOGIN)
