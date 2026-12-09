@@ -300,7 +300,14 @@ class ScrobblesVM(
 
         val includeNowPlaying = _input.value?.timePeriod == null && page == 1
 
-        val pr = Scrobblables.current!!.getRecents(
+        val currentScrobblable = Scrobblables.current
+        if (currentScrobblable == null) {
+            // local-only mode (no account): nothing to load from a remote service
+            _hasLoaded.emit(false)
+            return
+        }
+
+        val pr = currentScrobblable.getRecents(
             page,
             username,
             cached = !loadedInitialCachedVersion,

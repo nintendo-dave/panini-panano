@@ -279,6 +279,8 @@ object ScrobbleEverywhere {
     }
 
     suspend fun nowPlaying(scrobbleData: ScrobbleData): Map<Scrobblable, Result<ScrobbleResult>> {
+        if (PlatformStuff.mainPrefs.data.first().localOnlyMode)
+            return emptyMap() // local only: no remote now playing
         return Scrobblables.all
             .filter { it.userAccount.canScrobble }
             .mapConcurrently(5) {
@@ -288,6 +290,21 @@ object ScrobbleEverywhere {
 
     suspend fun scrobble(scrobbleData: ScrobbleData) {
         Logger.i { "scrobble " + scrobbleData.artist + " - " + scrobbleData.track }
+
+        if (PlatformStuff.mainPrefs.data.first().localOnlyMode) {
+            // local only: store in the app db (seen tracks / recents cache),
+            // no remote submit, no pending queue, no error notifications
+            PanoDb.db.getSeenEntitiesDao().saveRecentTracks(
+                listOf(scrobbleData.toTrack()),
+                mayHaveAlbumArt = true,
+                savedLoved = false,
+                priority = SeenTrackAlbumAssociation.Priority.MEDIA_PLAYER
+            )
+            PanoDb.db.getScrobbleSourcesDao().insert(
+                ScrobbleSource(timeMillis = scrobbleData.timestamp, pkg = scrobbleData.appId)
+            )
+            return
+        }
 
         // track player
         if (scrobbleData.appId != null) {

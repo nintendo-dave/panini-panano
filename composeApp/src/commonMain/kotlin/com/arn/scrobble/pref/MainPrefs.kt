@@ -68,6 +68,8 @@ data class MainPrefs(
     val linkRatingToLoved: Boolean = false,
     val preventDuplicateAmbientScrobbles: Boolean = false,
     val submitNowPlaying: Boolean = true,
+    /** no music-service account: scrobbles are only stored locally in the app db */
+    val localOnlyMode: Boolean = false,
     val fetchAlbum: Boolean = false,
     val searchInSource: Boolean = false,
     val firstDayOfWeek: Int = -1,

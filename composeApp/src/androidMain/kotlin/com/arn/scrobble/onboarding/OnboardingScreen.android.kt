@@ -12,9 +12,12 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -364,6 +367,16 @@ actual fun OnboardingScreen(
                         isExpanded = step == currentStep,
                         buttonsContent = {
                             ButtonStepperForLogin(navigate = onNavigate)
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(onClick = {
+                                // local-only mode: no music-service account needed
+                                scope.launch {
+                                    PlatformStuff.mainPrefs.updateData { it.copy(localOnlyMode = true) }
+                                }
+                                markAsDone(OnboardingStepType.LOGIN)
+                            }) {
+                                Text("Nur lokal nutzen (kein Konto)")
+                            }
                         }
                     )
                 }

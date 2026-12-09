@@ -266,6 +266,8 @@ fun PanoAppContent(
     val currentAccountType by PlatformStuff.mainPrefs.data.collectAsStateWithInitialValue { it.currentAccountType }
     val userSelf by PlatformStuff.mainPrefs.data
         .collectAsStateWithInitialValue { it.currentAccount?.user }
+    val localOnlyMode by PlatformStuff.mainPrefs.data
+        .collectAsStateWithInitialValue { it.localOnlyMode }
     val bottomSheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -285,7 +287,7 @@ fun PanoAppContent(
         },
         when {
             isDialogActivity -> PanoRoute.Blank
-            userSelf == null -> PanoRoute.Onboarding
+            userSelf == null && !localOnlyMode -> PanoRoute.Onboarding
             else -> PanoRoute.SelfHomePager()
         }
     )
@@ -459,9 +461,9 @@ fun PanoAppContent(
         }
     }
 
-    // show onboarding again when logged out
-    LaunchedEffect(currentUser == null) {
-        if (currentUser == null && PanoRoute.Onboarding !in backStack)
+    // show onboarding again when logged out (unless local-only mode)
+    LaunchedEffect(currentUser == null, localOnlyMode) {
+        if (currentUser == null && !localOnlyMode && PanoRoute.Onboarding !in backStack)
             replaceRoutes(listOf(PanoRoute.Onboarding))
     }
 
