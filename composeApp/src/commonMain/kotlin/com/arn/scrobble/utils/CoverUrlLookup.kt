@@ -14,8 +14,8 @@ object CoverUrlLookup {
     fun coverUrlFor(artist: String, track: String): String? = runCatching {
         val f = PlatformStuff.cacheDir.resolve("cover-upload-cache.json")
         if (!f.exists()) return null
-        Stuff.myJson.parseToJsonElement(f.readText()).jsonObject
-            ["track:${artist.trim()}|${track.trim()}"]
+        val key = "track:${artist.trim()}|${track.trim()}"
+        Stuff.myJson.parseToJsonElement(f.readText()).jsonObject.get(key)
             ?.jsonPrimitive?.content
             ?.takeIf { it.startsWith("https://") }
     }.getOrNull()

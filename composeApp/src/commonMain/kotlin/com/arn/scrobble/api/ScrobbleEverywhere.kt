@@ -301,7 +301,7 @@ object ScrobbleEverywhere {
                 priority = SeenTrackAlbumAssociation.Priority.MEDIA_PLAYER
             )
             PanoDb.db.getScrobbleSourcesDao().insert(
-                ScrobbleSource(timeMillis = scrobbleData.timestamp, pkg = scrobbleData.appId)
+                ScrobbleSource(timeMillis = scrobbleData.timestamp, pkg = scrobbleData.appId.orEmpty())
             )
             return
         }
