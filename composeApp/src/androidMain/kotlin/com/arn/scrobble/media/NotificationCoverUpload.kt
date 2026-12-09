@@ -239,6 +239,14 @@ object NotificationCoverUpload {
         }.getOrDefault(mutableMapOf())
     }
 
+    /** remembers artist+track -> cover url in the persistent cache (key prefix "track:") */
+    private fun rememberTrackUrl(trackKey: String?, url: String) {
+        if (trackKey.isNullOrEmpty() || !url.startsWith("https://")) return
+        if (persistentCache["track:$trackKey"] == url) return
+        persistentCache["track:$trackKey"] = url
+        savePersistentCache()
+    }
+
     private fun savePersistentCache() = runCatching {
         if (persistentCache.size > 1000) {
             // drop oldest half
@@ -256,7 +264,12 @@ object NotificationCoverUpload {
      * while [key] (per track) only tracks the best resolution seen for it.
      * Returns null if the upload failed / was throttled.
      */
-    suspend fun uploadCover(bitmap: Bitmap, key: String, isRetry: Boolean = false): String? {
+    suspend fun uploadCover(
+        bitmap: Bitmap,
+        key: String,
+        isRetry: Boolean = false,
+        trackKey: String? = null,
+    ): String? {
         val maxDim = maxOf(bitmap.width, bitmap.height)
 
         // same-or-bigger cover already known for this track (memory)
@@ -295,12 +308,14 @@ object NotificationCoverUpload {
             urlCache[contentKey]?.let { (url, _) ->
                 Logger.d(tag = TAG) { "cover content $fileKey already uploaded, reusing: $url" }
                 urlCache[key] = url to maxDim
+                rememberTrackUrl(trackKey, url)
                 return@withLock url
             }
             persistentCache[contentKey]?.let { url ->
                 if (url.startsWith("https://")) {
                     urlCache[contentKey] = url to maxDim
                     urlCache[key] = url to maxDim
+                    rememberTrackUrl(trackKey, url)
                     Logger.d(tag = TAG) { "cover content $fileKey reused from persistent cache: $url" }
                     return@withLock url
                 }
@@ -351,6 +366,7 @@ object NotificationCoverUpload {
                     urlCache[contentKey] = uploaded to maxDim
                     if (uploaded.startsWith("https://")) {
                         persistentCache[contentKey] = uploaded
+                        rememberTrackUrl(trackKey, uploaded)
                         savePersistentCache()
                     }
                     Logger.d(tag = TAG) { "uploaded cover for $key (${maxDim}px) via custom host $customUrl: $uploaded" }
@@ -374,6 +390,7 @@ object NotificationCoverUpload {
                 urlCache[contentKey] = uploaded to maxDim
                 if (uploaded.startsWith("https://")) {
                     persistentCache[contentKey] = uploaded
+                    rememberTrackUrl(trackKey, uploaded)
                     savePersistentCache()
                 }
                 Logger.d(tag = TAG) { "uploaded cover for $key (${maxDim}px) via ${host.url}: $uploaded" }

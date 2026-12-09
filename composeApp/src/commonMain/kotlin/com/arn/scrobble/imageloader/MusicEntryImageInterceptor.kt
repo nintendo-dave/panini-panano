@@ -12,6 +12,7 @@ import com.arn.scrobble.api.lastfm.IHasImage
 import com.arn.scrobble.api.lastfm.Track
 import com.arn.scrobble.db.CustomMetadataMapping
 import com.arn.scrobble.db.PanoDb
+import com.arn.scrobble.utils.CoverUrlLookup
 import com.arn.scrobble.utils.PlatformStuff
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -167,6 +168,11 @@ class MusicEntryImageInterceptor : Interceptor {
                         !ownImage.medium.contains(StarMapper.STAR_PATTERN)
                     ) {
                         FetchedImageUrls(ownImage.medium, ownImage.large)
+                    } else if (entry is Track) {
+                        // cover uploaded from the player's notification/metadata,
+                        // remembered per artist+track - works without any music service
+                        CoverUrlLookup.coverUrlFor(entry.artist.name, entry.name)
+                            ?.let { FetchedImageUrls(it, it) }
                     } else {
                     val album = when (entry) {
                         is Album -> entry
