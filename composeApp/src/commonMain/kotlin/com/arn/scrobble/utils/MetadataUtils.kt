@@ -167,6 +167,8 @@ object MetadataUtils {
         "///",
         "/",
         "~",
+        " \u2022 ",
+        "\u2022",
     )
 
     private data class YoutubeTitleRegex(
