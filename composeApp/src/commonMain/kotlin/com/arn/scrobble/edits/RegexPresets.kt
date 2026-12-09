@@ -168,10 +168,10 @@ object RegexPresets {
                                 album = null,
                                 albumArtist = null,
                             )
-                        } else if (regexPreset == RegexPreset.parse_title) {
-                            // no fallback
-                            throw TitleParseException()
                         }
+                        // no separator found (e.g. "Why American And European Sodas
+                        // Are So Different"): keep original artist (channel) and full
+                        // title as track instead of failing the scrobble
                     } else if (scrobbleData.artist.endsWith("- Topic")) {
                         // remove "- Topic" suffix from artist
                         newScrobbleData = scrobbleData.copy(
