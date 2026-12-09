@@ -9,9 +9,10 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
-import coil3.BitmapImage
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.provider.Settings
@@ -274,7 +275,7 @@ actual object PanoNotifications {
                         .allowHardware(false)
                         .build()
                 )
-                val bmp = (res.image as? BitmapImage)?.bitmap
+                val bmp = res.image?.toBitmap()
                 if (bmp != null) nb.setLargeIcon(bmp)
             }
         }
