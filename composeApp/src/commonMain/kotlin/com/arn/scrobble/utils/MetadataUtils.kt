@@ -392,7 +392,8 @@ object MetadataUtils {
 
         if (videoTitle.isEmpty()) return Pair(null, null)
 
-        var title = videoTitle
+        // some YT titles contain literal newlines - not part of the visible title
+        var title = videoTitle.replace(Regex("[\\r\\n\\u2028\\u2029]+"), " ").trim()
 
         // Remove [genre] or 【genre】 from the beginning of the title
         title = title.replace(
